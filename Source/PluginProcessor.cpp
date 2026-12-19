@@ -10,6 +10,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout WorkshopProcessor::createLay
             .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1); })
             .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })));
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "bypass", 1 }, "Bypass All", false));
+
+    // which of the two input channels feed the chain
+    l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "inputsel", 1 }, "Input Select",
+        juce::StringArray { "Input 1", "Input 2", "Inputs 1+2" }, 2));
+
+    // input noise gate
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "gate", 1 }, "Gate On", false));
+    auto gf = [] (const char* id, const char* name, juce::NormalisableRange<float> r, float def, const char* unit)
+    {
+        return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name, r, def,
+            juce::AudioParameterFloatAttributes()
+                .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 0); })
+                .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })
+                .withLabel (unit));
+    };
+    l.add (gf ("gatethr",  "Gate Threshold", { -90.f, -20.f, 0.5f }, -60.f, "dB"));
+    l.add (gf ("gatehold", "Gate Hold",      { 0.f, 500.f, 1.f, 0.5f }, 60.f, "ms"));
+    l.add (gf ("gaterel",  "Gate Release",   { 10.f, 1000.f, 1.f, 0.5f }, 150.f, "ms"));
     return l;
 }
 
@@ -19,6 +37,7 @@ WorkshopProcessor::WorkshopProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "STATE", createLayout())
 {
+    getRigFolder();                               // make sure Documents/The Workshop exists
 }
 
 WorkshopProcessor::~WorkshopProcessor()
@@ -38,6 +57,7 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate;
     block = juce::jmax (64, samplesPerBlock);
+    gate.prepare (sampleRate);
     masterSm.reset (sampleRate, 0.05);
     masterSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("master")->load()));
 
@@ -86,6 +106,27 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (buffer.getNumChannels() < 2) return;      // layouts are stereo out only; nothing sensible to do otherwise
     if (getTotalNumInputChannels() == 1)
         buffer.copyFrom (1, 0, buffer, 0, 0, total);   // mono in: same signal on both sides
+    else
+    {
+        // Input select: 1 = left only on both sides, 2 = right only on both sides, 1+2 = both as they are
+        const int sel = (int) apvts.getRawParameterValue ("inputsel")->load();
+        if (sel == 0)      buffer.copyFrom (1, 0, buffer, 0, 0, total);
+        else if (sel == 1) buffer.copyFrom (0, 0, buffer, 1, 0, total);
+    }
+
+    if (apvts.getRawParameterValue ("gate")->load() > 0.5f)
+    {
+        gate.setParams (apvts.getRawParameterValue ("gatethr")->load(),
+                        apvts.getRawParameterValue ("gatehold")->load(),
+                        apvts.getRawParameterValue ("gaterel")->load());
+        gate.process (buffer.getWritePointer (0), buffer.getWritePointer (1), total);
+        gateIsOpen.store (gate.isOpen());
+    }
+    else
+    {
+        gate.reset();
+        gateIsOpen.store (true);
+    }
 
     const bool bypassAll = apvts.getRawParameterValue ("bypass")->load() > 0.5f;
     masterSm.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("master")->load()));
@@ -267,6 +308,21 @@ void WorkshopProcessor::setStateInformation (const void* data, int size)
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName ("WorkshopState"))
             scheduleState (std::move (xml));
+}
+
+juce::File WorkshopProcessor::getRigFolder()
+{
+    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("The Workshop");
+    if (! dir.isDirectory()) dir.createDirectory();
+    return dir;
+}
+
+juce::Array<juce::File> WorkshopProcessor::listRigs() const
+{
+    auto files = getRigFolder().findChildFiles (juce::File::findFiles, false, "*.wrig");
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+               { return a.getFileName().compareNatural (b.getFileName()) < 0; });
+    return files;
 }
 
 bool WorkshopProcessor::saveRigFile (const juce::File& f)

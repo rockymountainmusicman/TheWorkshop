@@ -34,6 +34,23 @@ private:
     float level = -60.0f;
 };
 
+// Small round light, green when on.
+class GateLed : public juce::Component
+{
+public:
+    void set (bool o) { if (o != on) { on = o; repaint(); } }
+    void paint (juce::Graphics& g) override
+    {
+        auto b = getLocalBounds().toFloat().reduced (3.0f);
+        g.setColour (on ? juce::Colour (0xff3fe07a) : juce::Colour (0xff3a3d42));
+        g.fillEllipse (b);
+        g.setColour (juce::Colours::black.withAlpha (0.5f));
+        g.drawEllipse (b, 1.0f);
+    }
+private:
+    bool on = false;
+};
+
 // One line of the chain list: effect name, on/off, move up/down, remove.
 class SlotRow : public juce::Component
 {
@@ -78,18 +95,29 @@ private:
     void showEmbedded();
     void layoutEmbedded();
     void showAddMenu();
+    void showRigsMenu();
     void layout();
+    juce::AffineTransform contentTransform() const;
+    void setupStripSlider (juce::Slider&, juce::Label&, const juce::String& title, const juce::String& suffix);
 
     WorkshopProcessor& processor;
 
     juce::Component content;   // everything is drawn at a fixed base size and scaled to the window
-    static constexpr int baseW = 1400, baseH = 860;
+    static constexpr int baseW = 1400, baseH = 910;
 
     juce::Viewport viewport;
     juce::Component rowsHolder;
     std::vector<std::unique_ptr<SlotRow>> rows;
 
-    juce::TextButton addBtn { "+ Add effect" }, saveBtn { "Save rig" }, loadBtn { "Load rig" };
+    juce::TextButton addBtn { "+ Add effect" }, saveBtn { "Save rig" }, loadBtn { "Load rig" },
+                     rigsBtn { "Rigs" }, folderBtn { "Folder" }, fullBtn { "Full page" };
+    juce::ComboBox inputBox;
+    juce::Label inputLabel;
+    juce::ToggleButton gateOn { "Gate" };
+    juce::Slider gateThr, gateHold, gateRel;
+    juce::Label gateThrL, gateHoldL, gateRelL;
+    GateLed gateLed;
+    bool maximiseReady = false;
     juce::ToggleButton bypassAll { "Bypass all" };
     juce::Slider master;
     juce::Label masterLabel;
@@ -101,7 +129,10 @@ private:
     int embeddedBaseW = 0, embeddedBaseH = 0;
 
     std::unique_ptr<SA> masterAtt;
-    std::unique_ptr<BA> bypassAtt;
+    std::unique_ptr<BA> bypassAtt, gateAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> inputAtt;
+    std::unique_ptr<SA> thrAtt, holdAtt, relAtt;
+    juce::Rectangle<int> stripArea;
     std::unique_ptr<juce::FileChooser> chooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WorkshopEditor)

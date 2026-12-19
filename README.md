@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with a chain of nine effects, each with its own controls and window. Standalone app and VST3 (stereo out;
+One program with a chain of eleven effects, each with its own controls and window. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
 This is an independent design. It is not affiliated with or endorsed by any hardware or software maker.
@@ -8,6 +8,8 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 ## The effects
 | Effect | What it does |
 |---|---|
+| NAM Input | Loads a Neural Amp Modeler capture (.nam) with input gain and output level |
+| Tuner | Chromatic tuner with a micro-tune reference, A = 430 to 444 Hz |
 | The King | Dual-channel op-amp overdrive |
 | Octave Fuzz | Octave-up fuzz with a full-wave rectifier |
 | The Horseman | Clean-blend transparent overdrive |
@@ -17,6 +19,32 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | Trem~Gem | Two overlapping, panned tremolos |
 | MagVibe | Optical LED/LDR vibrato and tremolo |
 | Spark Exciter | Harmonic exciter |
+
+## Input section (top of the window)
+* **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to
+  both sides) or *Inputs 1+2* (both as they are). In the standalone app, choose which interface channels are inputs 1 and 2
+  under Options / Audio settings.
+* **Gate** is an input noise gate (threshold, hold, release) placed after the input select and before the chain. The light
+  is green while the gate is open. **Bypass all** skips the chain but leaves input select and the gate working.
+
+## Rigs folder
+The program creates **Documents / The Workshop** the first time it runs. **Save rig** and **Load rig** start there,
+**Rigs** lists every `.wrig` in that folder for one-click loading, and **Folder** opens it in Explorer.
+
+## Full page (standalone)
+The window has a maximise button between minimise and close (the **Full page** button in the header does the same). The
+layout scales to fit any window shape and is centred.
+
+## NAM Input and Tuner
+* **NAM Input**: load a `.nam` file (button or drag and drop). Put it first in the chain. It works on one channel: the two
+  sides are summed, processed, and sent to both. NAM captures are made at 48 kHz, so set your interface to 48 kHz.
+* **Tuner**: shows the note and cents. Set the reference with the slider or the - / + buttons (1 Hz steps, 0.1 Hz with
+  the slider), A = 430 to 444 Hz. It mutes the output while tuning by default; untick that to keep hearing yourself, or use
+  the slot's On button to switch the tuner off.
+
+## Manufacturer ID
+The plugin is registered under the manufacturer name **uFx** (four-character plugin manufacturer code `uFx1`, plugin code
+`Wksp`). Hosts such as Pro Tools see the changed ID as a new plugin, so re-insert it in existing sessions.
 
 ## Using it
 * **+ Add effect** adds the effect to the end of the chain (up to 16 slots; you can use the same effect more than once).
@@ -29,15 +57,17 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
-a test that checks all nine effects' DSP code compiles together. The Windows run also produces
+a test that checks all eleven effects' DSP code compiles together. The Windows run also produces
 `TheWorkshop-installer` (unsigned; SmartScreen will warn).
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release
     ctest --test-dir build -C Release
 
+NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build time like JUCE.
+
 ## Layout
-`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the nine effects.
+`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the eleven effects.
 `Source/effects/<name>/` holds each effect exactly as it ships as a separate plugin (processor, editor, DSP).
-To add a tenth effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
+To add another effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
 two .cpp files in CMakeLists.txt. Remove the effect's own `createPluginFilter()` from its PluginProcessor.cpp.

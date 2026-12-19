@@ -3,7 +3,7 @@
 AppId={{3B9F2C61-84D7-4E0A-B1C5-6A27D0E8F4B9}
 AppName=The Workshop
 AppVersion=0.1.0
-AppPublisher=TheWorkshop Audio
+AppPublisher=uFx
 DefaultDirName={autopf}\The Workshop
 DisableProgramGroupPage=yes
 SourceDir=..

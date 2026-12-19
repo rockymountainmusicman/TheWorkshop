@@ -1,4 +1,4 @@
-// All nine effects live in one program. This checks that their JUCE-free DSP headers can be compiled together
+// All the effects live in one program. This checks that their JUCE-free DSP headers can be compiled together
 // (no clashing names; the tremolo header needs JUCE and is covered by the real build) and that a few of their core pieces still behave.
 #include "king/dsp/KingCircuit.h"
 #include "octavefuzz/dsp/OctaveCircuit.h"

@@ -1,0 +1,198 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+#include <filesystem>
+#include <NAM/dsp.h>
+#include <NAM/get_dsp.h>
+#include <NAM/container.h>
+#include <NAM/wavenet/model.h>
+#include <NAM/lstm.h>
+#include <NAM/convnet.h>
+#include <NAM/linear.h>
+
+juce::AudioProcessorValueTreeState::ParameterLayout NamFxProcessor::createLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout l;
+    auto db = [] (const char* id, const char* name)
+    {
+        return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name,
+            juce::NormalisableRange<float> (-24.f, 24.f, 0.1f), 0.f,
+            juce::AudioParameterFloatAttributes()
+                .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1); })
+                .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); }));
+    };
+    l.add (db ("ingain", "Input Gain"));
+    l.add (db ("outgain", "Output Level"));
+    return l;
+}
+
+NamFxProcessor::NamFxProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "STATE", createLayout())
+{
+    // The NAM core registers each model type (WaveNet, LSTM, ...) from a static initializer inside its own .cpp. The linker
+    // drops any .cpp nothing references, which silently removes that model type ("No config parser registered"). Taking the
+    // address of one function from each file forces them all to be linked in.
+    volatile auto keepContainer = &nam::container::create_config;
+    volatile auto keepWavenet   = &nam::wavenet::create_config;
+    volatile auto keepLstm      = &nam::lstm::create_config;
+    volatile auto keepConvnet   = &nam::convnet::create_config;
+    volatile auto keepLinear    = &nam::linear::create_config;
+    (void) keepContainer; (void) keepWavenet; (void) keepLstm; (void) keepConvnet; (void) keepLinear;
+}
+
+NamFxProcessor::~NamFxProcessor() = default;
+
+bool NamFxProcessor::isBusesLayoutSupported (const BusesLayout& l) const
+{
+    const auto in = l.getMainInputChannelSet(), out = l.getMainOutputChannelSet();
+    return (out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono()) && in == out;
+}
+
+std::shared_ptr<nam::DSP> NamFxProcessor::getModel()
+{
+    const juce::SpinLock::ScopedTryLockType tl (modelLock);
+    return tl.isLocked() ? model : std::shared_ptr<nam::DSP>();
+}
+
+void NamFxProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    sr = sampleRate;
+    maxBlock = juce::jmax (64, samplesPerBlock);
+    mono.assign ((size_t) maxBlock, 0.0f);
+    scratch.assign ((size_t) maxBlock, 0.0f);
+    inSm.reset (sampleRate, 0.03);
+    outSm.reset (sampleRate, 0.03);
+    inSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("ingain")->load()));
+    outSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("outgain")->load()));
+
+    std::shared_ptr<nam::DSP> m;
+    { const juce::SpinLock::ScopedLockType sl (modelLock); m = model; }
+    if (m != nullptr) m->Reset (sampleRate, maxBlock);
+}
+
+void NamFxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    const int total = buffer.getNumSamples(), nch = buffer.getNumChannels();
+    if (total == 0 || nch == 0) return;
+
+    auto m = getModel();
+    if (m == nullptr) return;                                  // no model loaded: the signal passes through unchanged
+
+    inSm.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("ingain")->load()));
+    outSm.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("outgain")->load()));
+
+    float inPk = 0.0f, outPk = 0.0f;
+    for (int start = 0; start < total; start += maxBlock)      // never hand the model more than it was prepared for
+    {
+        const int n = juce::jmin (maxBlock, total - start);
+        for (int i = 0; i < n; ++i)
+        {
+            float s = 0.0f;
+            for (int c = 0; c < nch; ++c) s += buffer.getReadPointer (c)[start + i];
+            s = s / (float) nch * inSm.getNextValue();
+            mono[(size_t) i] = s;
+            inPk = juce::jmax (inPk, std::abs (s));
+        }
+
+        float* inPtrs[1]  = { mono.data() };
+        float* outPtrs[1] = { scratch.data() };
+        m->process (inPtrs, outPtrs, n);
+
+        for (int i = 0; i < n; ++i)
+        {
+            const float o = scratch[(size_t) i] * outSm.getNextValue();
+            outPk = juce::jmax (outPk, std::abs (o));
+            for (int c = 0; c < nch; ++c) buffer.getWritePointer (c)[start + i] = o;
+        }
+    }
+    inPeak.store (juce::jmax (inPk, inPeak.load()));
+    outPeak.store (juce::jmax (outPk, outPeak.load()));
+}
+
+//==============================================================================
+bool NamFxProcessor::loadModel (const juce::File& f, juce::String& error)
+{
+    try
+    {
+        std::unique_ptr<nam::DSP> dsp = nam::get_dsp (std::filesystem::path (f.getFullPathName().toStdString()));
+        if (dsp == nullptr) { error = "Could not read that file as a NAM model"; return false; }
+        dsp->Reset (sr, maxBlock);
+        std::shared_ptr<nam::DSP> fresh (std::move (dsp));
+        std::shared_ptr<nam::DSP> old;
+        {
+            const juce::SpinLock::ScopedLockType sl (modelLock);
+            old = model;
+            model = fresh;
+        }
+        old.reset();
+        {
+            const juce::ScopedLock sl (infoLock);
+            modelPath = f.getFullPathName();
+            modelName = f.getFileNameWithoutExtension();
+            status = {};
+        }
+        sendChangeMessage();
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        error = juce::String ("Could not load the model: ") + e.what();
+        return false;
+    }
+}
+
+void NamFxProcessor::clearModel()
+{
+    std::shared_ptr<nam::DSP> old;
+    { const juce::SpinLock::ScopedLockType sl (modelLock); old = model; model.reset(); }
+    old.reset();
+    { const juce::ScopedLock sl (infoLock); modelPath = {}; modelName = {}; status = {}; }
+    sendChangeMessage();
+}
+
+juce::String NamFxProcessor::getModelName() const { const juce::ScopedLock sl (infoLock); return modelName; }
+juce::String NamFxProcessor::getStatus() const    { const juce::ScopedLock sl (infoLock); return status; }
+bool NamFxProcessor::hasModel() const             { const juce::ScopedLock sl (infoLock); return modelPath.isNotEmpty(); }
+
+juce::File NamFxProcessor::getLastFolder() const
+{
+    const juce::ScopedLock sl (infoLock);
+    if (modelPath.isNotEmpty()) return juce::File (modelPath).getParentDirectory();
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+}
+
+juce::AudioProcessorEditor* NamFxProcessor::createEditor() { return new NamFxEditor (*this); }
+
+void NamFxProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    auto state = apvts.copyState();
+    { const juce::ScopedLock sl (infoLock); state.setProperty ("modelPath", modelPath, nullptr); }
+    if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
+}
+
+void NamFxProcessor::setStateInformation (const void* data, int size)
+{
+    if (auto xml = getXmlFromBinary (data, size))
+        if (xml->hasTagName (apvts.state.getType()))
+        {
+            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            const auto path = apvts.state.getProperty ("modelPath").toString();
+            if (path.isEmpty()) return;
+
+            const juce::File f (path);
+            juce::String err;
+            if (! f.existsAsFile())
+            {
+                { const juce::ScopedLock sl (infoLock); status = "Model file not found: " + path; }
+                sendChangeMessage();
+            }
+            else if (! loadModel (f, err))
+            {
+                { const juce::ScopedLock sl (infoLock); status = err; }
+                sendChangeMessage();
+            }
+        }
+}

@@ -1,5 +1,7 @@
 #include "EffectFactory.h"
 
+#include "effects/nam/PluginProcessor.h"
+#include "effects/tuner/PluginProcessor.h"
 #include "effects/king/PluginProcessor.h"
 #include "effects/octavefuzz/PluginProcessor.h"
 #include "effects/horseman/PluginProcessor.h"
@@ -13,6 +15,8 @@
 namespace
 {
     const EffectInfo kInfo[kNumEffects] = {
+        { "nam",        "NAM Input",      "Neural Amp Modeler (.nam) capture loader" },
+        { "tuner",      "Tuner",          "Chromatic tuner with micro-tune reference (A = 430-444 Hz)" },
         { "king",       "The King",       "Dual-channel op-amp overdrive" },
         { "octavefuzz", "Octave Fuzz",    "Octave-up fuzz with a full-wave rectifier" },
         { "horseman",   "The Horseman",   "Clean-blend transparent overdrive" },
@@ -38,6 +42,8 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
 {
     switch (t)
     {
+        case EffectType::Nam:        return std::make_unique<NamFxProcessor>();
+        case EffectType::Tuner:      return std::make_unique<TunerFxProcessor>();
         case EffectType::King:       return std::make_unique<TheKingProcessor>();
         case EffectType::OctaveFuzz: return std::make_unique<OctaveFuzzProcessor>();
         case EffectType::Horseman:   return std::make_unique<TheHorsemanProcessor>();

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 project(TheWorkshop VERSION 0.1.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)   # the NAM core needs C++20
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
@@ -14,6 +14,25 @@ FetchContent_Declare(
     GIT_SHALLOW ON)
 FetchContent_MakeAvailable(JUCE)
 
+# NeuralAmpModelerCore (needs its Eigen submodule; GIT_SUBMODULES_RECURSE pulls it). Same setup as NamChain.
+FetchContent_Declare(NeuralAmpModelerCore
+    GIT_REPOSITORY https://github.com/sdatkinson/NeuralAmpModelerCore.git
+    GIT_TAG main
+    GIT_SUBMODULES_RECURSE TRUE)
+FetchContent_GetProperties(NeuralAmpModelerCore)
+if(NOT neuralampmodelercore_POPULATED)
+    FetchContent_Populate(NeuralAmpModelerCore)
+endif()
+
+file(GLOB_RECURSE NAM_CORE_SRC ${neuralampmodelercore_SOURCE_DIR}/NAM/*.cpp)
+add_library(nam_core OBJECT ${NAM_CORE_SRC})
+target_include_directories(nam_core PUBLIC
+    ${neuralampmodelercore_SOURCE_DIR}
+    ${neuralampmodelercore_SOURCE_DIR}/Dependencies/eigen
+    ${neuralampmodelercore_SOURCE_DIR}/Dependencies/nlohmann)
+target_compile_definitions(nam_core PUBLIC NAM_SAMPLE_FLOAT)
+set_target_properties(nam_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # Optional app icon: a square PNG named icon.png next to this file is used for the standalone app.
 set(WS_ICON_ARGS "")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
@@ -21,8 +40,8 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
 endif()
 
 juce_add_plugin(TheWorkshop
-    COMPANY_NAME "TheWorkshop Audio"
-    PLUGIN_MANUFACTURER_CODE Wksa
+    COMPANY_NAME "uFx"
+    PLUGIN_MANUFACTURER_CODE uFx1
     PLUGIN_CODE Wksp
     FORMATS VST3 Standalone
     PRODUCT_NAME "The Workshop"
@@ -40,6 +59,14 @@ target_sources(TheWorkshop PRIVATE
     Source/PluginEditor.h
     Source/EffectFactory.cpp
     Source/EffectFactory.h
+    Source/WindowTweaks.cpp
+    Source/WindowTweaks.h
+    Source/dsp/InputGate.h
+    Source/effects/nam/PluginProcessor.cpp
+    Source/effects/nam/PluginEditor.cpp
+    Source/effects/tuner/PluginProcessor.cpp
+    Source/effects/tuner/PluginEditor.cpp
+    Source/effects/tuner/dsp/TunerDsp.h
     Source/effects/king/PluginProcessor.cpp
     Source/effects/king/PluginEditor.cpp
     Source/effects/octavefuzz/PluginProcessor.cpp
@@ -66,6 +93,7 @@ target_compile_definitions(TheWorkshop PUBLIC
 
 target_link_libraries(TheWorkshop
     PRIVATE
+        nam_core
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC
@@ -123,3 +151,7 @@ enable_testing()
 add_executable(WorkshopDspCoexistTest tests/DspCoexistTest.cpp)
 target_include_directories(WorkshopDspCoexistTest PRIVATE Source/effects)
 add_test(NAME WorkshopDspCoexistTest COMMAND WorkshopDspCoexistTest)
+
+add_executable(WorkshopNewDspTest tests/NewDspTest.cpp)
+target_include_directories(WorkshopNewDspTest PRIVATE Source Source/effects)
+add_test(NAME WorkshopNewDspTest COMMAND WorkshopNewDspTest)

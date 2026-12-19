@@ -2,8 +2,9 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "EffectFactory.h"
+#include "dsp/InputGate.h"
 
-// The Workshop: a chain of the nine built-in effects. Every effect keeps its own controls and window.
+// The Workshop: a chain of the eleven built-in effects. Every effect keeps its own controls and window.
 class WorkshopProcessor : public juce::AudioProcessor,
                           public juce::ChangeBroadcaster,
                           private juce::AsyncUpdater
@@ -55,6 +56,10 @@ public:
     Slot* getSlot (int index) const;             // message thread only
     juce::AudioProcessor* getSlotProcessor (int index) const;
 
+    // Folder for saved rigs: Documents/The Workshop (created if it does not exist)
+    static juce::File getRigFolder();
+    juce::Array<juce::File> listRigs() const;
+
     bool saveRigFile (const juce::File&);
     bool loadRigFile (const juce::File&);
 
@@ -65,6 +70,7 @@ public:
 
     // output meters (audio thread writes, editor reads with exchange (0))
     std::atomic<float> peakL { 0.0f }, peakR { 0.0f };
+    std::atomic<bool>  gateIsOpen { true };     // for the editor's gate light
 
 private:
     void handleAsyncUpdate() override;
@@ -83,6 +89,7 @@ private:
     double sr = 44100.0;
     int block = 512;
     juce::SmoothedValue<float> masterSm;
+    wsgate::InputGate gate;
     juce::MidiBuffer emptyMidi;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WorkshopProcessor)
