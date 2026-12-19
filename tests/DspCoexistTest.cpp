@@ -7,6 +7,9 @@
 #include "steward/dsp/LevelRider.h"
 #include "sculptor/dsp/SculptDsp.h"
 #include "pooldeck/dsp/PoolDeckDsp.h"
+#include "bulbs/dsp/BulbsDsp.h"
+#include "wyde/dsp/WydeDsp.h"
+#include "mitch/dsp/MitchDsp.h"
 #include <cstdio>
 
 int main()

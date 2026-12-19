@@ -12,6 +12,9 @@
 #include "effects/tremgem/PluginProcessor.h"
 #include "effects/magvibe/PluginProcessor.h"
 #include "effects/spark/PluginProcessor.h"
+#include "effects/bulbs/PluginProcessor.h"
+#include "effects/wyde/PluginProcessor.h"
+#include "effects/mitch/PluginProcessor.h"
 
 namespace
 {
@@ -28,6 +31,9 @@ namespace
         { "tremgem",    "Trem~Gem",       "Two overlapping, panned tremolos" },
         { "magvibe",    "MagVibe",        "Optical LED/LDR vibrato and tremolo" },
         { "spark",      "Spark Exciter",  "Harmonic exciter" },
+        { "bulbs",      "TheBulbs",       "Tube saturator with six tube voicings, triode or pentode" },
+        { "wyde",       "TheWyde",        "Mid/side stereo widener that stays mono safe" },
+        { "mitch",      "TheMitch",       "Micro pitch-shift doubler" },
     };
 }
 
@@ -56,6 +62,9 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::TremGem:    return std::make_unique<TremProcessor>();
         case EffectType::MagVibe:    return std::make_unique<MagVibeProcessor>();
         case EffectType::Spark:      return std::make_unique<SparkProcessor>();
+        case EffectType::Bulbs:      return std::make_unique<TheBulbsProcessor>();
+        case EffectType::Wyde:       return std::make_unique<TheWydeProcessor>();
+        case EffectType::Mitch:      return std::make_unique<TheMitchProcessor>();
     }
     return nullptr;
 }

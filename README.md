@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with a chain of twelve effects, each with its own controls and window. Standalone app and VST3 (stereo out;
+One program with a chain of fifteen effects, each with its own controls and window. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
 This is an independent design. It is not affiliated with or endorsed by any hardware or software maker.
@@ -20,6 +20,9 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | Trem~Gem | Two overlapping, panned tremolos |
 | MagVibe | Optical LED/LDR vibrato and tremolo |
 | Spark Exciter | Harmonic exciter |
+| TheBulbs | Tube saturator: six tube voicings, triode or pentode wiring, bias, drive, mix and high/low-pass, 4x oversampled |
+| TheWyde | Mid/side stereo widener that only touches the side signal, so the mono sum never changes |
+| TheMitch | Micro pitch-shift doubler: left voice up, right voice down, with short delays, width, mix and tone |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to
@@ -74,7 +77,7 @@ files inside the `.wrig`, so a rig moved to another computer brings its IRs and 
 
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
-a test that checks all twelve effects' DSP code compiles together. The Windows run also produces
+a test that checks all fifteen effects' DSP code compiles together and runs each effect's own DSP tests. The Windows run also produces
 `TheWorkshop-installer` (unsigned; SmartScreen will warn).
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -84,7 +87,7 @@ a test that checks all twelve effects' DSP code compiles together. The Windows r
 NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build time like JUCE.
 
 ## Layout
-`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the twelve effects.
+`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the fifteen effects.
 `Source/effects/<name>/` holds each effect exactly as it ships as a separate plugin (processor, editor, DSP).
 To add another effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
 two .cpp files in CMakeLists.txt. Remove the effect's own `createPluginFilter()` from its PluginProcessor.cpp.

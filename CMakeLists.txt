@@ -89,7 +89,16 @@ target_sources(TheWorkshop PRIVATE
     Source/effects/magvibe/PluginProcessor.cpp
     Source/effects/magvibe/PluginEditor.cpp
     Source/effects/spark/PluginProcessor.cpp
-    Source/effects/spark/PluginEditor.cpp)
+    Source/effects/spark/PluginEditor.cpp
+    Source/effects/bulbs/PluginProcessor.cpp
+    Source/effects/bulbs/PluginEditor.cpp
+    Source/effects/bulbs/dsp/BulbsDsp.h
+    Source/effects/wyde/PluginProcessor.cpp
+    Source/effects/wyde/PluginEditor.cpp
+    Source/effects/wyde/dsp/WydeDsp.h
+    Source/effects/mitch/PluginProcessor.cpp
+    Source/effects/mitch/PluginEditor.cpp
+    Source/effects/mitch/dsp/MitchDsp.h)
 
 target_compile_definitions(TheWorkshop PUBLIC
     JUCE_WEB_BROWSER=0
@@ -180,3 +189,11 @@ add_test(NAME WorkshopDspCoexistTest COMMAND WorkshopDspCoexistTest)
 add_executable(WorkshopNewDspTest tests/NewDspTest.cpp)
 target_include_directories(WorkshopNewDspTest PRIVATE Source Source/effects)
 add_test(NAME WorkshopNewDspTest COMMAND WorkshopNewDspTest)
+
+# the DSP tests that came with TheBulbs, TheWyde and TheMitch
+foreach(fx Bulbs Wyde Mitch)
+    string(TOLOWER ${fx} fxdir)
+    add_executable(Workshop${fx}DspTest tests/${fx}DspTest.cpp)
+    target_include_directories(Workshop${fx}DspTest PRIVATE Source/effects/${fxdir}/dsp)
+    add_test(NAME Workshop${fx}DspTest COMMAND Workshop${fx}DspTest)
+endforeach()

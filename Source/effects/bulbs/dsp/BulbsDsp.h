@@ -1,0 +1,226 @@
+#pragma once
+// JUCE-free DSP for TheBulbs: a tube saturator. Six tube voicings, each with a triode / pentode character, a bias control, drive,
+// a power-supply "sag" compression, and a small tone voicing. These are original approximations of how each tube type tends to
+// behave (headroom, symmetry, even/odd harmonic balance, compression); they are not circuit models of any specific make.
+#include <algorithm>
+#include <cmath>
+
+namespace bulbs
+{
+constexpr double pi = 3.14159265358979323846;
+constexpr int kNumTubes = 6;
+
+// order matches the tube selector
+enum Tube { T12AU7 = 0, KT66, ECC83, V6V6, KT88, EL34 };
+
+struct TubeModel
+{
+    const char* name;
+    double inScale;                    // how hard the drive control pushes this tube (low = more headroom)
+    double bias0;                      // natural operating-point offset (more offset = more 2nd harmonic)
+    double pPosTri, pNegTri;           // knee sharpness, triode wiring (positive / negative half; larger = harder)
+    double pPosPen, pNegPen;           // knee sharpness, pentode wiring
+    double negTri, negPen;             // how far the negative half swings compared with the positive half (1 = symmetric)
+    double quadTri, quadPen;           // square-law term: the 2nd harmonic of a triode (much smaller when wired as a pentode)
+    double sag;                        // supply sag: how much loud passages squash the gain
+    double lowDb, midDb, midHz, hiDb;  // small tone voicing after the tube
+};
+
+inline const TubeModel& model (int i)
+{
+    static const TubeModel t[kNumTubes] = {
+        //  name         inScale bias0  triP  triN  penP  penN  negTri negPen  quadT quadP  sag   low   mid   midHz  hi
+        { "12AU7",        0.80,  0.05,  2.6,  1.8,  3.6,  3.2,  0.76, 0.93, 0.30, 0.05,  0.04,  0.0,  0.0,  1500,  0.3 },   // low gain, lots of headroom, clean and even
+        { "KT66",         1.10,  0.06,  2.4,  1.7,  3.8,  3.3,  0.72, 0.91, 0.36, 0.07,  0.35,  1.5,  0.5,   400, -0.5 },   // round, full low end, smooth squash
+        { "ECC83",        2.40,  0.08,  2.8,  1.6,  4.2,  3.0,  0.62, 0.87, 0.40, 0.06,  0.10, -0.5,  0.5,  3000,  1.2 },   // high gain, early asymmetric clipping, bright
+        { "6V6",          1.30,  0.08,  2.2,  1.5,  3.6,  3.0,  0.66, 0.88, 0.46, 0.08,  0.55,  1.0,  1.2,   700, -1.5 },   // small power tube: warm, strong 2nd, heavy sag
+        { "KT88",         0.70,  0.04,  3.0,  2.0,  4.4,  4.0,  0.80, 0.95, 0.26, 0.04,  0.12,  0.5, -0.5,   500,  0.5 },   // huge headroom, firm and tight
+        { "EL34",         1.45,  0.06,  2.5,  1.8,  4.6,  3.8,  0.70, 0.91, 0.36, 0.06,  0.30, -0.5,  2.0,  1600,  0.5 },   // mid-forward, grindy when pushed
+    };
+    return t[std::max (0, std::min (kNumTubes - 1, i))];
+}
+
+//==============================================================================
+struct Params
+{
+    int    tube = ECC83;
+    bool   pentode = false;      // false = triode, true = pentode
+    double drive = 3.0;          // 0 .. 10  (0 .. +30 dB into the tube)
+    double bias = 0.0;           // -5 .. +5 (cold .. hot), moves the operating point
+};
+
+// knee(v, p): a smooth clipper, slope 1 at the origin, saturating at +-1; larger p = harder corner
+inline double knee (double v, double p)
+{
+    const double a = std::abs (v);
+    return v / std::pow (1.0 + std::pow (a, p), 1.0 / p);
+}
+
+// the tube's static curve (before normalising)
+inline double rawCurve (double v, const TubeModel& m, bool pentode, double neg)
+{
+    const double q = pentode ? m.quadPen : m.quadTri;
+    v += q * v * v / (1.0 + std::abs (v));                              // square-law bend (bounded, so it never folds back)
+    if (v >= 0.0) return knee (v, pentode ? m.pPosPen : m.pPosTri);
+    return neg * knee (v / neg, pentode ? m.pNegPen : m.pNegTri);      // swings less far: even harmonics at any drive
+}
+
+// everything that is constant for a given setting
+struct Operating
+{
+    double k = 1.0, b = 0.0, fb = 0.0, norm = 1.0, sag = 0.0, neg = 1.0;
+    const TubeModel* m = nullptr;
+    bool pentode = false;
+};
+
+inline Operating makeOperating (const Params& p)
+{
+    Operating o;
+    o.m = &model (p.tube);
+    o.pentode = p.pentode;
+    o.k = o.m->inScale * std::pow (10.0, std::min (std::max (p.drive, 0.0), 10.0) * 3.0 / 20.0);
+    const double bias = std::min (std::max (p.bias, -5.0), 5.0);
+    o.b = o.m->bias0 + bias * 0.12;                                          // operating-point offset (hot = more even harmonics)
+    o.neg = std::min (std::max ((o.pentode ? o.m->negPen : o.m->negTri) - bias * 0.02, 0.5), 1.0);
+    o.fb = rawCurve (o.b, *o.m, o.pentode, o.neg);
+    // normalise so that a half-scale signal comes out at about half scale at any drive...
+    const double ref = rawCurve (o.k * 0.5 + o.b, *o.m, o.pentode, o.neg) - o.fb;
+    o.norm = 0.5 / std::max (ref, 0.02);
+    // ...but near zero drive keep small signals at unity gain, so the tube can sit in a chain without changing the level
+    const double e = 1.0e-4;
+    const double slope = (rawCurve (o.b + e, *o.m, o.pentode, o.neg) - rawCurve (o.b - e, *o.m, o.pentode, o.neg)) / (2 * e) * o.k;
+    const double g0 = slope * o.norm;
+    if (g0 > 1.0) o.norm *= 1.0 + (1.0 / g0 - 1.0) * (1.0 - std::min (1.0, p.drive / 3.0));
+    o.sag = o.m->sag;
+    return o;
+}
+
+// static transfer function (no sag), used by the editor's curve and the tests
+inline double transfer (double x, const Operating& o)
+{
+    return (rawCurve (o.k * x + o.b, *o.m, o.pentode, o.neg) - o.fb) * o.norm;
+}
+
+// One channel of the tube stage, running at the oversampled rate.
+class Stage
+{
+public:
+    void prepare (double sampleRate)
+    {
+        fs = sampleRate;
+        atk = std::exp (-1.0 / (0.004 * fs));
+        rel = std::exp (-1.0 / (0.150 * fs));
+        env = 0.0;
+    }
+    void reset() { env = 0.0; }
+
+    double process (double x, const Operating& o)
+    {
+        // supply sag: the louder the output has been, the less the tube is pushed
+        const double kEff = o.k / (1.0 + o.sag * 2.0 * env);
+        const double y = (rawCurve (kEff * x + o.b, *o.m, o.pentode, o.neg) - o.fb) * o.norm;
+        const double a = std::abs (y);
+        env = a > env ? a + (env - a) * atk : a + (env - a) * rel;
+        return y;
+    }
+
+private:
+    double fs = 48000.0, atk = 0.99, rel = 0.999, env = 0.0;
+};
+
+//==============================================================================
+struct BiquadCoeffs { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; };
+
+inline double clampFreq (double f, double fs) { return std::min (std::max (f, 10.0), 0.45 * fs); }
+
+inline BiquadCoeffs norm5 (double b0, double b1, double b2, double a0, double a1, double a2)
+{
+    return { b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0 };
+}
+
+inline BiquadCoeffs highPass (double fs, double f, double q = 0.70710678)
+{
+    const double w = 2.0 * pi * clampFreq (f, fs) / fs, c = std::cos (w), al = std::sin (w) / (2.0 * q);
+    return norm5 ((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al);
+}
+
+inline BiquadCoeffs lowPass (double fs, double f, double q = 0.70710678)
+{
+    const double w = 2.0 * pi * clampFreq (f, fs) / fs, c = std::cos (w), al = std::sin (w) / (2.0 * q);
+    return norm5 ((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al);
+}
+
+inline BiquadCoeffs lowShelf (double fs, double f, double gainDb, double q = 0.7)
+{
+    if (std::abs (gainDb) < 1.0e-4) return {};
+    const double A = std::pow (10.0, gainDb / 40.0), w = 2.0 * pi * clampFreq (f, fs) / fs;
+    const double c = std::cos (w), al = std::sin (w) / (2.0 * q), sq = 2.0 * std::sqrt (A) * al;
+    return norm5 (A * ((A + 1) - (A - 1) * c + sq), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - sq),
+                  (A + 1) + (A - 1) * c + sq, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sq);
+}
+
+inline BiquadCoeffs highShelf (double fs, double f, double gainDb, double q = 0.7)
+{
+    if (std::abs (gainDb) < 1.0e-4) return {};
+    const double A = std::pow (10.0, gainDb / 40.0), w = 2.0 * pi * clampFreq (f, fs) / fs;
+    const double c = std::cos (w), al = std::sin (w) / (2.0 * q), sq = 2.0 * std::sqrt (A) * al;
+    return norm5 (A * ((A + 1) + (A - 1) * c + sq), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sq),
+                  (A + 1) - (A - 1) * c + sq, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sq);
+}
+
+inline BiquadCoeffs peaking (double fs, double f, double gainDb, double q = 0.8)
+{
+    if (std::abs (gainDb) < 1.0e-4) return {};
+    const double A = std::pow (10.0, gainDb / 40.0), w = 2.0 * pi * clampFreq (f, fs) / fs;
+    const double c = std::cos (w), al = std::sin (w) / (2.0 * q);
+    return norm5 (1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
+}
+
+struct Biquad
+{
+    BiquadCoeffs k;
+    double z1 = 0.0, z2 = 0.0;
+    void reset() { z1 = z2 = 0.0; }
+    double process (double x)
+    {
+        const double y = k.b0 * x + z1;
+        z1 = k.b1 * x - k.a1 * y + z2;
+        z2 = k.b2 * x - k.a2 * y;
+        return y;
+    }
+};
+
+inline double magnitudeDb (const BiquadCoeffs& k, double fs, double f)
+{
+    const double w = 2.0 * pi * f / fs;
+    const double c1 = std::cos (w), s1 = std::sin (w), c2 = std::cos (2 * w), s2 = std::sin (2 * w);
+    const double nr = k.b0 + k.b1 * c1 + k.b2 * c2, ni = -(k.b1 * s1 + k.b2 * s2);
+    const double dr = 1.0 + k.a1 * c1 + k.a2 * c2, di = -(k.a1 * s1 + k.a2 * s2);
+    return 10.0 * std::log10 ((nr * nr + ni * ni) / (dr * dr + di * di));
+}
+
+// Everything after the tube at the normal sample rate: DC blocker, tube voicing and the low-pass. (The high-pass runs before the tube.)
+struct PostFilter
+{
+    Biquad dc, low, mid, hi, lp;
+    bool lpOn = false;
+
+    void set (double fs, int tube, double lpHz)
+    {
+        const auto& m = model (tube);
+        dc.k  = highPass (fs, 8.0);
+        low.k = lowShelf (fs, 150.0, m.lowDb);
+        mid.k = peaking (fs, m.midHz, m.midDb);
+        hi.k  = highShelf (fs, 5000.0, m.hiDb);
+        lpOn = lpHz < 19000.0;
+        lp.k = lpOn ? lowPass (fs, lpHz) : BiquadCoeffs {};
+    }
+    void reset() { dc.reset(); low.reset(); mid.reset(); hi.reset(); lp.reset(); }
+    double process (double x)
+    {
+        x = dc.process (x);
+        x = hi.process (mid.process (low.process (x)));
+        return lpOn ? lp.process (x) : x;
+    }
+};
+}
