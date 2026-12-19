@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with a chain of seventeen effects, each with its own controls and window. Standalone app and VST3 (stereo out;
+One program with a chain of eighteen effects, each with its own controls and window. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
 This is an independent design. It is not affiliated with or endorsed by any hardware or software maker.
@@ -25,6 +25,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | TheMitch | Micro pitch-shift doubler: left voice up, right voice down, with short delays, width, mix and tone |
 | TheG7 | 7-band graphic EQ modelled on a vintage guitar pedal layout: 100 Hz to 6.4 kHz and Level, +/-15, with a live curve |
 | The80s | 1986-style digital multi-effect: 30 programs (reverbs, early reflections, delays, flange, chorus, phasing, symphonic, gates, compressor, pitch change, freeze, pans, delay vibrato, parametric EQ), memories, and the 31.25 kHz / 16-bit converter sound |
+| TheDarkOne | Two-stage mastering compressor: optical (2:1, two-stage release) then discrete VCA, into Nickel / Iron / Steel transformer models; stereo or dual mono, sidechain HPF, mix |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to
@@ -120,7 +121,7 @@ files inside the `.wrig`, so a rig moved to another computer brings its IRs and 
 
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
-a test that checks all seventeen effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
+a test that checks all eighteen effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
 The Windows run also produces `TheWorkshop-installer` (unsigned; SmartScreen will warn), which installs `TheWorkshopPackInstaller.exe`
 next to the app for **Export pack**.
 
@@ -131,7 +132,7 @@ next to the app for **Export pack**.
 NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build time like JUCE.
 
 ## Layout
-`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the seventeen effects.
+`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the eighteen effects.
 `Source/effects/<name>/` holds each effect exactly as it ships as a separate plugin (processor, editor, DSP).
 To add another effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
 two .cpp files in CMakeLists.txt. Remove the effect's own `createPluginFilter()` from its PluginProcessor.cpp.

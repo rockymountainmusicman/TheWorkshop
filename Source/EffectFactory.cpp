@@ -17,6 +17,7 @@
 #include "effects/mitch/PluginProcessor.h"
 #include "effects/g7/PluginProcessor.h"
 #include "effects/the80s/PluginProcessor.h"
+#include "effects/thedarkone/PluginProcessor.h"
 
 namespace
 {
@@ -38,6 +39,7 @@ namespace
         { "mitch",      "TheMitch",       "Micro pitch-shift doubler" },
         { "g7",         "TheG7",          "7-band graphic EQ, vintage guitar layout (100 Hz - 6.4 kHz, +/-15)" },
         { "the80s",     "The80s",         "1986-style multi-effect: 30 programs of reverb, delay, modulation, pitch, freeze and more" },
+        { "darkone",    "TheDarkOne",     "Optical + discrete mastering compressor with Nickel / Iron / Steel transformers" },
     };
 }
 
@@ -71,6 +73,7 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::Mitch:      return std::make_unique<TheMitchProcessor>();
         case EffectType::G7:         return std::make_unique<TheG7Processor>();
         case EffectType::The80s:     return std::make_unique<The80sProcessor>();
+        case EffectType::DarkOne:    return std::make_unique<TheDarkOneProcessor>();
     }
     return nullptr;
 }

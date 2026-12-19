@@ -2,10 +2,10 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-// The seventeen built-in effects. Each one is a complete plugin processor (with its own editor) compiled into this program,
+// The eighteen built-in effects. Each one is a complete plugin processor (with its own editor) compiled into this program,
 // so they run in-process without any plugin hosting.
 enum class EffectType { Nam, Tuner, King, OctaveFuzz, Horseman, Uf76, Steward, Sculptor, PoolDeck, TremGem, MagVibe, Spark,
-                        Bulbs, Wyde, Mitch, G7, The80s };   // new effects go at the end
+                        Bulbs, Wyde, Mitch, G7, The80s, DarkOne };   // new effects go at the end
 
 struct EffectInfo
 {
@@ -14,7 +14,7 @@ struct EffectInfo
     const char* blurb;
 };
 
-constexpr int kNumEffects = 17;
+constexpr int kNumEffects = 18;
 
 const EffectInfo& effectInfo (EffectType);
 bool effectFromId (const juce::String& id, EffectType& out);

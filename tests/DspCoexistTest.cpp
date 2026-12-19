@@ -12,6 +12,7 @@
 #include "mitch/dsp/MitchDsp.h"
 #include "g7/dsp/G7Dsp.h"
 #include "the80s/dsp/E80Vintage.h"
+#include "thedarkone/dsp/DarkDsp.h"
 #include <cstdio>
 
 int main()
