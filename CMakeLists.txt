@@ -79,6 +79,9 @@ target_sources(TheWorkshop PRIVATE
     Source/effects/steward/PluginEditor.cpp
     Source/effects/sculptor/PluginProcessor.cpp
     Source/effects/sculptor/PluginEditor.cpp
+    Source/effects/pooldeck/PluginProcessor.cpp
+    Source/effects/pooldeck/PluginEditor.cpp
+    Source/effects/pooldeck/dsp/PoolDeckDsp.h
     Source/effects/tremgem/PluginProcessor.cpp
     Source/effects/tremgem/PluginEditor.cpp
     Source/effects/magvibe/PluginProcessor.cpp

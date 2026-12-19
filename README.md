@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with a chain of eleven effects, each with its own controls and window. Standalone app and VST3 (stereo out;
+One program with a chain of twelve effects, each with its own controls and window. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
 This is an independent design. It is not affiliated with or endorsed by any hardware or software maker.
@@ -16,6 +16,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | uF76 | Optical compressor with a fast-attack panel |
 | The Steward | VU meter with automatic gain staging and a limiter |
 | The Sculptor | IR loader with attack/decay shaping and a passive-style EQ |
+| The Pool Deck EQ | Passive-style low/high program EQ combined with a three-section tube mid-range EQ, tube stage and live curve |
 | Trem~Gem | Two overlapping, panned tremolos |
 | MagVibe | Optical LED/LDR vibrato and tremolo |
 | Spark Exciter | Harmonic exciter |
@@ -57,7 +58,7 @@ The plugin is registered under the manufacturer name **uFx** (four-character plu
 
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
-a test that checks all eleven effects' DSP code compiles together. The Windows run also produces
+a test that checks all twelve effects' DSP code compiles together. The Windows run also produces
 `TheWorkshop-installer` (unsigned; SmartScreen will warn).
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -67,7 +68,7 @@ a test that checks all eleven effects' DSP code compiles together. The Windows r
 NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build time like JUCE.
 
 ## Layout
-`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the eleven effects.
+`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the twelve effects.
 `Source/effects/<name>/` holds each effect exactly as it ships as a separate plugin (processor, editor, DSP).
 To add another effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
 two .cpp files in CMakeLists.txt. Remove the effect's own `createPluginFilter()` from its PluginProcessor.cpp.

@@ -8,6 +8,7 @@
 #include "effects/uf76/PluginProcessor.h"
 #include "effects/steward/PluginProcessor.h"
 #include "effects/sculptor/PluginProcessor.h"
+#include "effects/pooldeck/PluginProcessor.h"
 #include "effects/tremgem/PluginProcessor.h"
 #include "effects/magvibe/PluginProcessor.h"
 #include "effects/spark/PluginProcessor.h"
@@ -23,6 +24,7 @@ namespace
         { "uf76",       "uF76",           "Optical compressor with a fast-attack panel" },
         { "steward",    "The Steward",    "VU meter with automatic gain staging and limiter" },
         { "sculptor",   "The Sculptor",   "IR loader with attack/decay shaping and passive-style EQ" },
+        { "pooldeck",   "The Pool Deck EQ", "Passive-style low/high EQ plus tube mid-range EQ" },
         { "tremgem",    "Trem~Gem",       "Two overlapping, panned tremolos" },
         { "magvibe",    "MagVibe",        "Optical LED/LDR vibrato and tremolo" },
         { "spark",      "Spark Exciter",  "Harmonic exciter" },
@@ -50,6 +52,7 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::Uf76:       return std::make_unique<Uf76Processor>();
         case EffectType::Steward:    return std::make_unique<TheStewardProcessor>();
         case EffectType::Sculptor:   return std::make_unique<SculptorProcessor>();
+        case EffectType::PoolDeck:   return std::make_unique<PoolDeckProcessor>();
         case EffectType::TremGem:    return std::make_unique<TremProcessor>();
         case EffectType::MagVibe:    return std::make_unique<MagVibeProcessor>();
         case EffectType::Spark:      return std::make_unique<SparkProcessor>();

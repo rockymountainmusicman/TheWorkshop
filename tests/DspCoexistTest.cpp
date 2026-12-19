@@ -6,6 +6,7 @@
 #include "uf76/dsp/OpticalComp.h"
 #include "steward/dsp/LevelRider.h"
 #include "sculptor/dsp/SculptDsp.h"
+#include "pooldeck/dsp/PoolDeckDsp.h"
 #include <cstdio>
 
 int main()
@@ -15,6 +16,8 @@ int main()
 
     check (std::abs (sculpt::decayT60 (100.0) - 2.0) < 1e-9, "sculptor decay mapping");
     check (std::abs (sculpt::Tube::process (0.3, 0.0) - 0.3) < 1e-12, "tube bypass");
+
+    check (std::abs (pooldeck::responseDb (pooldeck::Settings{}, 48000.0, 1000.0)) < 1e-9, "pool deck flat at zero");
 
     steward::Params p;
     check (p.autoLevel && p.refDbfs == -18.0, "steward defaults");
