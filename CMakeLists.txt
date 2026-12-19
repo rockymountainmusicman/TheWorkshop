@@ -73,6 +73,51 @@ target_link_libraries(TheWorkshop
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
+# Optional ASIO driver support (Windows). Steinberg's ASIO SDK is not bundled: download it from Steinberg,
+# and put its "common" folder inside this repo (asiosdk/common is already provided). If it is
+# not found the app still builds and uses the normal Windows audio drivers. Check the SDK's licence
+# terms (GPLv3 or Steinberg proprietary) before sharing a build with ASIO inside.
+if(WIN32)
+    # Low-latency option that needs no extra SDK or driver: shows up in Settings as
+    # "Windows Audio (Exclusive Mode)".
+    target_compile_definitions(TheWorkshop PUBLIC JUCE_WASAPI_EXCLUSIVE=1)
+
+    # Find iasiodrv.h anywhere in the repo (any SDK folder layout), ignoring build output.
+    file(GLOB_RECURSE WS_ASIO_HDR "${CMAKE_CURRENT_SOURCE_DIR}/*iasiodrv.h")
+    list(FILTER WS_ASIO_HDR EXCLUDE REGEX "/build/")
+    if(WS_ASIO_HDR)
+        list(GET WS_ASIO_HDR 0 WS_ASIO_FIRST)
+        get_filename_component(WS_ASIO_DIR "${WS_ASIO_FIRST}" DIRECTORY)
+        message(STATUS "ASIO enabled, SDK headers in ${WS_ASIO_DIR}")
+
+        # JUCE's ASIO code was written for the old SDK, where ASIOInt32 was 'long'. The new open-source SDK
+        # declares it as int32_t. Both are 32 bits on Windows (same layout), but C++ treats the pointer types
+        # as different. We patch a COPY of the SDK headers in the build folder (the repo is not modified).
+        set(WS_ASIO_PATCHED "${CMAKE_BINARY_DIR}/asio_patched")
+        file(REMOVE_RECURSE "${WS_ASIO_PATCHED}")
+        file(MAKE_DIRECTORY "${WS_ASIO_PATCHED}")
+        # Copy ONLY the SDK's header files (never the whole folder: it may be the repo root).
+        file(GLOB WS_ASIO_COPY
+            "${WS_ASIO_DIR}/asio*.h"
+            "${WS_ASIO_DIR}/iasiodrv.h"
+            "${WS_ASIO_DIR}/combase.h"
+            "${WS_ASIO_DIR}/wxdebug.h")
+        file(COPY ${WS_ASIO_COPY} DESTINATION "${WS_ASIO_PATCHED}")
+        if(EXISTS "${WS_ASIO_PATCHED}/asio.h")
+            file(READ "${WS_ASIO_PATCHED}/asio.h" WS_ASIO_TEXT)
+            string(REPLACE "typedef int32_t ASIOInt32;"   "typedef long ASIOInt32;"           WS_ASIO_TEXT "${WS_ASIO_TEXT}")
+            string(REPLACE "typedef uint32_t ASIOUInt32;" "typedef unsigned long ASIOUInt32;" WS_ASIO_TEXT "${WS_ASIO_TEXT}")
+            file(WRITE "${WS_ASIO_PATCHED}/asio.h" "${WS_ASIO_TEXT}")
+            message(STATUS "ASIO headers patched for JUCE (long-based types)")
+        endif()
+
+        target_compile_definitions(TheWorkshop PUBLIC JUCE_ASIO=1 IEEE754_64FLOAT=1 NATIVE_INT64=0)
+        target_include_directories(TheWorkshop PUBLIC "${WS_ASIO_PATCHED}")
+    else()
+        message(STATUS "ASIO SDK not found - building without ASIO")
+    endif()
+endif()
+
 # JUCE-free DSP test (no framework needed)
 enable_testing()
 add_executable(WorkshopDspCoexistTest tests/DspCoexistTest.cpp)
