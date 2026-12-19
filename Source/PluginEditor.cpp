@@ -8,8 +8,8 @@ namespace
 }
 
 //==============================================================================
-SlotRow::SlotRow (int n, const juce::String& nm, bool sel, bool bypassed)
-    : number (n), name (nm), selected (sel)
+SlotRow::SlotRow (int n, const juce::String& nm, bool sel, bool bypassed, bool isPlugin)
+    : number (n), name (nm), selected (sel), plugin (isPlugin)
 {
     power.setClickingTogglesState (true);
     power.setToggleState (! bypassed, juce::dontSendNotification);
@@ -34,7 +34,13 @@ void SlotRow::paint (juce::Graphics& g)
     g.drawText (juce::String (number), 8, 0, 20, getHeight(), juce::Justification::centredLeft);
     g.setColour (power.getToggleState() ? juce::Colours::white : juce::Colours::grey);
     g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    g.drawText (name, 28, 0, getWidth() - 28 - 4 * 34 - 8, getHeight(), juce::Justification::centredLeft);
+    g.drawText (name, 28, 0, getWidth() - 28 - 4 * 34 - 8 - (plugin ? 34 : 0), getHeight(), juce::Justification::centredLeft);
+    if (plugin)
+    {
+        g.setColour (juce::Colour (0xff5aa9e6));
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        g.drawText ("VST3", getWidth() - 4 * 34 - 8 - 34, 0, 34, getHeight(), juce::Justification::centredRight);
+    }
 }
 
 void SlotRow::resized()
@@ -44,6 +50,47 @@ void SlotRow::resized()
     down.setBounds (r.removeFromRight (30));   r.removeFromRight (4);
     up.setBounds (r.removeFromRight (30));     r.removeFromRight (4);
     power.setBounds (r.removeFromRight (34));
+}
+
+//==============================================================================
+PluginWindow::PluginWindow (juce::AudioProcessor& proc, const juce::String& title, std::function<void()> onClose)
+    : juce::DocumentWindow (title, juce::Colour (0xff1c1f26), juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton),
+      closeCallback (std::move (onClose))
+{
+    setUsingNativeTitleBar (true);
+    juce::AudioProcessorEditor* ed = proc.hasEditor() ? proc.createEditorIfNeeded() : nullptr;
+    if (ed == nullptr) ed = new juce::GenericAudioProcessorEditor (proc);
+    setContentOwned (ed, true);
+    setResizable (ed->isResizable(), false);
+    centreWithSize (getWidth(), getHeight());
+    setVisible (true);
+    toFront (true);
+}
+
+Vst3Card::Vst3Card (const juce::String& n, const juce::String& m, const juce::String& i, std::function<void()> openWindow)
+    : name (n), maker (m), info (i)
+{
+    openBtn.onClick = std::move (openWindow);
+    addAndMakeVisible (openBtn);
+}
+
+void Vst3Card::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().reduced (30, 20);
+    g.setColour (juce::Colour (0xff5aa9e6));
+    g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
+    g.drawText (name, r.removeFromTop (40), juce::Justification::centredLeft);
+    g.setColour (juce::Colours::lightgrey);
+    g.setFont (juce::FontOptions (15.0f));
+    g.drawText (maker, r.removeFromTop (24), juce::Justification::centredLeft);
+    g.setColour (juce::Colours::grey);
+    g.setFont (juce::FontOptions (13.0f));
+    g.drawFittedText (info, r.removeFromTop (60).withTrimmedTop (8), juce::Justification::topLeft, 3);
+}
+
+void Vst3Card::resized()
+{
+    openBtn.setBounds (30, 140, 200, 36);
 }
 
 //==============================================================================
@@ -59,8 +106,8 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     fullBtn.setTooltip ("Fill the whole screen (the same as the maximise button in the title bar)");
     fullBtn.onClick = [this] { toggleMaximised (*this); };
     rigsBtn.setTooltip ("Load a saved rig from the Documents / The Workshop folder");
-    folderBtn.setTooltip ("Open the Documents / The Workshop folder");
-    folderBtn.onClick = [] { WorkshopProcessor::getRigFolder().startAsProcess(); };
+    folderBtn.setTooltip ("Open the rigs folder, or the IR / NAM library folders");
+    folderBtn.onClick = [this] { showFolderMenu(); };
     rigsBtn.onClick = [this] { showRigsMenu(); };
 
     // input strip: which input feeds the chain, and the input gate
@@ -85,6 +132,22 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     relAtt  = std::make_unique<SA> (processor.apvts, "gaterel",  gateRel);
     content.addAndMakeVisible (bypassAll);
     bypassAtt = std::make_unique<BA> (processor.apvts, "bypass", bypassAll);
+
+    for (auto* t : { &mainTab, &busTab })
+    {
+        t->setClickingTogglesState (false);
+        t->setColour (juce::TextButton::buttonOnColourId, accent.withAlpha (0.55f));
+        content.addAndMakeVisible (*t);
+    }
+    mainTab.onClick = [this] { selectChain (0); };
+    busTab.onClick  = [this] { selectChain (1); };
+    busTab.setTooltip ("A second stereo chain that processes the output of the main chain, before the master level");
+    content.addAndMakeVisible (busOn);
+    busAtt = std::make_unique<BA> (processor.apvts, "buson", busOn);
+    statusLabel.setColour (juce::Label::textColourId, juce::Colour (0xffe8b84a));
+    statusLabel.setFont (juce::FontOptions (13.0f));
+    statusLabel.setMinimumHorizontalScale (0.7f);
+    content.addAndMakeVisible (statusLabel);
 
     master.setSliderStyle (juce::Slider::LinearHorizontal);
     master.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 20);
@@ -138,6 +201,8 @@ WorkshopEditor::~WorkshopEditor()
     stopTimer();
     processor.beforeChainChange = nullptr;
     processor.removeChangeListener (this);
+    processor.cancelScan();
+    if (scanThread != nullptr) scanThread->stopThread (70000);
     closeEmbedded();                      // the effect window must go before anything else
 }
 
@@ -184,6 +249,7 @@ void WorkshopEditor::timerCallback()
     if (! maximiseReady && juce::JUCEApplicationBase::isStandaloneApp())
         maximiseReady = enableMaximiseButton (*this);
     gateLed.set (processor.gateIsOpen.load() && gateOn.getToggleState());
+    updateStatus();
 
     meterL.tick (processor.peakL.exchange (0.0f));
     meterR.tick (processor.peakR.exchange (0.0f));
@@ -191,13 +257,37 @@ void WorkshopEditor::timerCallback()
 
 void WorkshopEditor::syncFromProcessor()
 {
-    const int n = processor.getNumSlots();
+    const int n = processor.getNumSlots (chain());
     if (processor.selectedSlot >= n) processor.selectedSlot = n - 1;
     if (processor.selectedSlot < 0 && n > 0) processor.selectedSlot = 0;
 
+    mainTab.setToggleState (chain() == 0, juce::dontSendNotification);
+    busTab.setToggleState (chain() == 1, juce::dontSendNotification);
+    mainTab.setColour (juce::TextButton::buttonColourId, chain() == 0 ? accent.withAlpha (0.55f) : juce::Colour (0xff2b2d33));
+    busTab.setColour (juce::TextButton::buttonColourId, chain() == 1 ? accent.withAlpha (0.55f) : juce::Colour (0xff2b2d33));
+
     rebuildRows();
     showEmbedded();
+    updateStatus();
     repaint();
+}
+
+void WorkshopEditor::updateStatus()
+{
+    juce::String text = processor.getStatus();
+    if (processor.scanning.load())
+        text = "Scanning VST3 " + juce::String (processor.scanDone.load()) + " / " + juce::String (processor.scanTotal.load())
+             + "  " + processor.getScanCurrent() + "  (a plugin that does not answer within 60 seconds is dropped)";
+    statusLabel.setText (text, juce::dontSendNotification);
+}
+
+void WorkshopEditor::selectChain (int c)
+{
+    if (c == chain()) return;
+    closeEmbedded();
+    processor.selectedChain = c;
+    processor.selectedSlot = processor.getNumSlots (c) > 0 ? 0 : -1;
+    syncFromProcessor();
 }
 
 void WorkshopEditor::rebuildRows()
@@ -205,36 +295,37 @@ void WorkshopEditor::rebuildRows()
     rows.clear();
     rowsHolder.removeAllChildren();
 
-    const int n = processor.getNumSlots();
+    const int c = chain();
+    const int n = processor.getNumSlots (c);
     for (int i = 0; i < n; ++i)
     {
-        auto* slot = processor.getSlot (i);
+        auto* slot = processor.getSlot (c, i);
         if (slot == nullptr) continue;
-        auto row = std::make_unique<SlotRow> (i + 1, effectInfo (slot->type).name, i == processor.selectedSlot, slot->bypass.load());
+        auto row = std::make_unique<SlotRow> (i + 1, slot->name(), i == processor.selectedSlot, slot->bypass.load(), slot->isVst3);
 
         row->onSelect = [this, i] { selectSlot (i); };
-        row->onBypass = [this, i] (bool b) { processor.setSlotBypass (i, b); };
+        row->onBypass = [this, i] (bool b) { processor.setSlotBypass (chain(), i, b); };
         row->onUp = [this, i]
         {
             if (i <= 0) return;
             closeEmbedded();
             auto& sel = processor.selectedSlot;
             sel = (sel == i) ? i - 1 : (sel == i - 1 ? i : sel);
-            processor.moveSlot (i, i - 1);
+            processor.moveSlot (chain(), i, i - 1);
         };
         row->onDown = [this, i]
         {
-            if (i >= processor.getNumSlots() - 1) return;
+            if (i >= processor.getNumSlots (chain()) - 1) return;
             closeEmbedded();
             auto& sel = processor.selectedSlot;
             sel = (sel == i) ? i + 1 : (sel == i + 1 ? i : sel);
-            processor.moveSlot (i, i + 1);
+            processor.moveSlot (chain(), i, i + 1);
         };
         row->onRemove = [this, i]
         {
             closeEmbedded();
-            processor.removeSlot (i);
-            const int left = processor.getNumSlots();
+            processor.removeSlot (chain(), i);
+            const int left = processor.getNumSlots (chain());
             auto& sel = processor.selectedSlot;
             if (sel == i) sel = left > 0 ? juce::jmin (i, left - 1) : -1;
             else if (sel > i) --sel;
@@ -253,23 +344,61 @@ void WorkshopEditor::selectSlot (int index)
     repaint();
 }
 
+void WorkshopEditor::closePluginWindows()
+{
+    pluginWindows.clear();                       // hosted plugin windows must be gone before their plugin is
+}
+
 void WorkshopEditor::closeEmbedded()
 {
+    closePluginWindows();
     if (embedded != nullptr) content.removeChildComponent (embedded.get());
     embedded.reset();
+    if (card != nullptr) content.removeChildComponent (card.get());
+    card.reset();
     embeddedFor = nullptr;
+}
+
+void WorkshopEditor::openPluginWindow (juce::AudioProcessor* proc, const juce::String& title)
+{
+    if (proc == nullptr) return;
+    auto it = pluginWindows.find (proc);
+    if (it != pluginWindows.end()) { it->second->toFront (true); return; }
+
+    juce::Component::SafePointer<WorkshopEditor> safe (this);
+    auto win = std::make_unique<PluginWindow> (*proc, title, [safe, proc]
+    {
+        juce::MessageManager::callAsync ([safe, proc]      // never delete a window from inside its own button handler
+        {
+            if (safe != nullptr) safe->pluginWindows.erase (proc);
+        });
+    });
+    pluginWindows[proc] = std::move (win);
 }
 
 void WorkshopEditor::showEmbedded()
 {
-    auto* target = processor.getSlotProcessor (processor.selectedSlot);
-    if (target == embeddedFor && (embedded != nullptr || target == nullptr)) { layoutEmbedded(); return; }
+    auto* slot = processor.getSlot (chain(), processor.selectedSlot);
+    auto* target = slot != nullptr ? slot->proc.get() : nullptr;
+    if (target == embeddedFor && (embedded != nullptr || card != nullptr || target == nullptr)) { layoutEmbedded(); return; }
 
     closeEmbedded();
     if (target == nullptr) return;
+    embeddedFor = target;
+
+    if (slot->isVst3)
+    {
+        const auto info = juce::String (slot->mono ? "Runs on one channel (mono), copied to both sides. " : "Runs in stereo. ")
+                        + "Latency " + juce::String (target->getLatencySamples()) + " samples.\n"
+                        + "Plugin windows open separately so they keep their own size and graphics.";
+        card = std::make_unique<Vst3Card> (slot->desc.name, slot->desc.manufacturerName, info,
+                                           [this, target, name = slot->desc.name] { openPluginWindow (target, name); });
+        content.addAndMakeVisible (*card);
+        layoutEmbedded();
+        return;
+    }
 
     embedded.reset (target->createEditorIfNeeded());
-    embeddedFor = target;
     if (embedded == nullptr) return;
 
     embedded->setResizable (false, false);       // the effect window is sized by this program, not by its own corner
@@ -281,6 +410,7 @@ void WorkshopEditor::showEmbedded()
 
 void WorkshopEditor::layoutEmbedded()
 {
+    if (card != nullptr) card->setBounds (effectArea);
     if (embedded == nullptr) return;
     const float s = juce::jmin (2.0f, (float) effectArea.getWidth() / (float) embeddedBaseW,
                                       (float) effectArea.getHeight() / (float) embeddedBaseH);
@@ -289,20 +419,103 @@ void WorkshopEditor::layoutEmbedded()
     embedded->setBounds (effectArea.withSizeKeepingCentre (w, h));
 }
 
+void WorkshopEditor::showFolderMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (1, "Rigs folder  (Documents / The Workshop)");
+    m.addItem (2, "IR library  (AppData / Roaming / The Workshop / IRs)");
+    m.addItem (3, "NAM library  (AppData / Roaming / The Workshop / NAMs)");
+    m.addItem (4, "Program data folder  (AppData / Roaming / The Workshop)");
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&folderBtn),
+                     [] (int r)
+                     {
+                         if (r == 1) WorkshopProcessor::getRigFolder().startAsProcess();
+                         if (r == 2) WorkshopProcessor::getAssetFolder ("ir").startAsProcess();
+                         if (r == 3) WorkshopProcessor::getAssetFolder ("nam").startAsProcess();
+                         if (r == 4) WorkshopProcessor::getDataFolder().startAsProcess();
+                     });
+}
+
 void WorkshopEditor::showAddMenu()
 {
     juce::PopupMenu m;
     for (int i = 0; i < kNumEffects; ++i)
         m.addItem (i + 1, juce::String (effectInfo ((EffectType) i).name) + "   -   " + effectInfo ((EffectType) i).blurb);
+    m.addSeparator();
+    m.addItem (1000, "VST3 plugin...");
+    m.addItem (1001, processor.scanning.load() ? "Stop VST3 scan" : "Scan for VST3 plugins");
 
     juce::Component::SafePointer<WorkshopEditor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addBtn),
                      [safe] (int result)
                      {
                          if (safe == nullptr || result <= 0) return;
-                         const int idx = safe->processor.addEffect ((EffectType) (result - 1));
+                         if (result == 1000) { safe->pickVst3(); return; }
+                         if (result == 1001)
+                         {
+                             if (safe->processor.scanning.load()) safe->processor.cancelScan(); else safe->startScan();
+                             return;
+                         }
+                         const int c = safe->chain();
+                         const int idx = safe->processor.addEffect (c, (EffectType) (result - 1));
                          if (idx >= 0) safe->processor.selectedSlot = idx;     // the change message refreshes the window
                      });
+}
+
+void WorkshopEditor::startScan()
+{
+    if (processor.scanning.load()) return;
+    if (scanThread != nullptr) scanThread->stopThread (1000);
+
+    struct Scan : juce::Thread
+    {
+        explicit Scan (WorkshopProcessor& p) : Thread ("vst3 scan"), proc (p) {}
+        void run() override
+        {
+            proc.scanForVst3();
+            juce::MessageManager::callAsync ([&p = proc]
+            {
+                p.setStatus ("Found " + juce::String (p.knownPlugins.getNumTypes()) + " VST3 plugins"
+                             + (p.lastScanSkipped > 0 ? ", dropped " + juce::String (p.lastScanSkipped.load())
+                                                        + " that crashed or did not answer within 60 seconds" : juce::String()));
+            });
+        }
+        WorkshopProcessor& proc;
+    };
+    scanThread = std::make_unique<Scan> (processor);
+    scanThread->startThread();
+}
+
+void WorkshopEditor::pickVst3()
+{
+    auto types = processor.knownPlugins.getTypes();
+    if (types.isEmpty())
+    {
+        processor.setStatus ("No VST3 plugins known yet - scanning now");
+        startScan();
+        return;
+    }
+
+    std::vector<juce::PluginDescription> all (types.begin(), types.end());
+    juce::Component::SafePointer<WorkshopEditor> safe (this);
+    auto* picker = new WsVst3Picker (std::move (all), [safe] (const juce::PluginDescription& d)
+    {
+        if (safe == nullptr) return;
+        safe->processor.setStatus ("Loading " + d.name + " (it is dropped if it takes longer than 60 seconds)...");
+        safe->processor.addVst3 (safe->chain(), d, [safe] (juce::String err)
+        {
+            if (safe != nullptr) safe->processor.setStatus (err);
+        });
+    });
+
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (picker);
+    o.dialogTitle = "Add a VST3 plugin to the " + juce::String (chain() == 0 ? "main chain" : "stereo bus");
+    o.dialogBackgroundColour = juce::Colour (0xff1c1f26);
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.launchAsync();
 }
 
 //==============================================================================
@@ -330,23 +543,22 @@ void WorkshopEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::lightgrey);
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    g.drawText ("CHAIN  (signal flows top to bottom)", leftPanel.getX() + 12, leftPanel.getY() + 6, 280, 16, juce::Justification::centredLeft);
 
-    if (auto* slot = processor.getSlot (processor.selectedSlot))
+    if (auto* slot = processor.getSlot (chain(), processor.selectedSlot))
     {
         auto cap = captionArea;
         g.setColour (accent);
         g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-        g.drawText (effectInfo (slot->type).name, cap.removeFromLeft (260), juce::Justification::centredLeft);
+        g.drawText (slot->name(), cap.removeFromLeft (260), juce::Justification::centredLeft);
         g.setColour (juce::Colours::grey);
         g.setFont (juce::FontOptions (12.0f));
-        g.drawText (effectInfo (slot->type).blurb, cap, juce::Justification::centredLeft);
+        g.drawText (slot->isVst3 ? juce::String ("Hosted VST3 plugin") : juce::String (effectInfo (slot->type).blurb), cap, juce::Justification::centredLeft);
     }
     else
     {
         g.setColour (juce::Colours::grey);
         g.setFont (juce::FontOptions (16.0f));
-        g.drawText ("Click  + Add effect  to start building a chain.", effectArea, juce::Justification::centred);
+        g.drawText (chain() == 0 ? "Click  + Add effect  to start building the main chain." : "The stereo bus runs after the main chain. Click  + Add effect  to add to it.", effectArea, juce::Justification::centred);
     }
 }
 
@@ -385,6 +597,7 @@ void WorkshopEditor::layout()
     }
     area.removeFromTop (8);
 
+    statusLabel.setBounds (area.removeFromBottom (20));
     auto bottom = area.removeFromBottom (44);
     area.removeFromBottom (8);
     masterLabel.setBounds (bottom.removeFromLeft (70));
@@ -398,7 +611,13 @@ void WorkshopEditor::layout()
     rightPanel = area;
 
     auto lp = leftPanel.reduced (8);
-    lp.removeFromTop (20);
+    {
+        auto tabs = lp.removeFromTop (30);
+        busOn.setBounds (tabs.removeFromRight (74));
+        busTab.setBounds (tabs.removeFromRight (104)); tabs.removeFromRight (4);
+        mainTab.setBounds (tabs.removeFromRight (104));
+    }
+    lp.removeFromTop (6);
     addBtn.setBounds (lp.removeFromBottom (34));
     lp.removeFromBottom (8);
     viewport.setBounds (lp);

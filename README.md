@@ -47,6 +47,22 @@ layout scales to fit any window shape and is centred.
 The plugin is registered under the manufacturer name **uFx** (four-character plugin manufacturer code `uFx1`, plugin code
 `Wksp`). Hosts such as Pro Tools see the changed ID as a new plugin, so re-insert it in existing sessions.
 
+## VST3 plugins and the stereo bus
+* **Two chains**: the **Main chain** and a **Stereo bus** (tabs at the top of the chain list). The bus runs after the main chain, on the
+  stereo mix, before the master level; **Bus on** switches it. Built-in effects and VST3 plugins can go in either.
+* **+ Add effect / VST3 plugin...** opens a searchable list of scanned plugins. **Scan for VST3 plugins** scans the standard VST3
+  folders. Each file is examined by a helper program (`TheWorkshopScanner`, installed next to the app); a plugin that crashes or
+  does not answer within **60 seconds** is dropped and remembered in `AppData/Roaming/The Workshop/VST3 Scan/scan-blacklist.txt`.
+  Adding a plugin to the chain gives it the same 60 seconds; if the program is killed while a plugin loads, that plugin is dropped
+  at the next start. Hosted plugins open in their own window (select the slot, then *Open plugin window*), keep their settings in
+  rigs and sessions, and are included in the chain latency. Plugins that only do mono run on one channel and are copied to both sides.
+
+## IR and NAM library
+IRs (The Sculptor) and NAM models (NAM Input) are kept with your presets. Whenever a rig is saved, or the host saves a session, a copy of
+each loaded file goes into **AppData / Roaming / The Workshop / IRs** or **NAMs** (the load dialogs start there). **Save rig** also embeds the
+files inside the `.wrig`, so a rig moved to another computer brings its IRs and models along and puts them in that computer's library.
+**Folder** opens the rigs folder, the IR and NAM libraries, or the program data folder.
+
 ## Using it
 * **+ Add effect** adds the effect to the end of the chain (up to 16 slots; you can use the same effect more than once).
 * Click a row to show that effect's own window. Each row has On/off, Up, Dn and X (remove).

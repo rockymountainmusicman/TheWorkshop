@@ -4,10 +4,12 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_dsp/juce_dsp.h>
 #include "dsp/SculptDsp.h"
+#include "../../AssetUser.h"
 
 // The Sculptor: impulse-response loader (mono or stereo files) with a dry/IR mix, attack / decay / pre-delay shaping of
 // the IR, and a passive-style program EQ with a gentle tube stage.
 class SculptorProcessor : public juce::AudioProcessor,
+                          public AssetUser,
                           public juce::ChangeBroadcaster,
                           private juce::AsyncUpdater,
                           private juce::AudioProcessorValueTreeState::Listener
@@ -48,6 +50,16 @@ public:
     std::vector<float> getIrPreview() const;        // shaped IR peaks, 0..1, for the waveform view
     bool hasIr() const { return irLoaded.load(); }
     juce::File getLastIrFolder() const;
+
+    // AssetUser (used by The Workshop to keep a copy of the IR in its library folder)
+    const char* assetKind() const override { return "ir"; }
+    juce::File getAssetFile() const override { const juce::ScopedLock sl (irLock); return irPath.isNotEmpty() ? juce::File (irPath) : juce::File(); }
+    bool loadAssetFile (const juce::File& f) override
+    {
+        { const juce::ScopedLock sl (pendingLock); pendingPath = {}; }     // drop a path restored from older state
+        juce::String err;
+        return loadIrFile (f, err);
+    }
 
     // factory presets (shaping + EQ; they never touch Output or Force mono)
     int getNumPresets() const;

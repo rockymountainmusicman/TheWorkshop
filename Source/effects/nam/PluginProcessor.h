@@ -2,12 +2,14 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <memory>
+#include "../../AssetUser.h"
 
 namespace nam { class DSP; }
 
 // NAM Input: loads a Neural Amp Modeler capture (.nam) and plays your guitar through it. Mono model: the two sides are
 // summed, processed once, and sent to both sides.
 class NamFxProcessor : public juce::AudioProcessor,
+                       public AssetUser,
                        public juce::ChangeBroadcaster
 {
 public:
@@ -46,6 +48,11 @@ public:
     juce::String getStatus() const;
     bool hasModel() const;
     juce::File getLastFolder() const;
+
+    // AssetUser (used by The Workshop to keep a copy of the model in its library folder)
+    const char* assetKind() const override { return "nam"; }
+    juce::File getAssetFile() const override { const juce::ScopedLock sl (infoLock); return modelPath.isNotEmpty() ? juce::File (modelPath) : juce::File(); }
+    bool loadAssetFile (const juce::File& f) override { juce::String err; return loadModel (f, err); }
 
     std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
 

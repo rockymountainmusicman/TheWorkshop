@@ -345,6 +345,8 @@ juce::File SculptorProcessor::getLastIrFolder() const
 {
     const juce::ScopedLock sl (irLock);
     if (irPath.isNotEmpty()) return juce::File (irPath).getParentDirectory();
+    const auto library = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("The Workshop").getChildFile ("IRs");
+    if (library.isDirectory()) return library;
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
 }
 

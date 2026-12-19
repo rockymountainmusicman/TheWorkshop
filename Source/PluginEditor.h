@@ -1,6 +1,8 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "Vst3Picker.h"
+#include <map>
 
 // Simple horizontal peak meter, -60 .. +6 dB.
 class PeakMeter : public juce::Component
@@ -51,11 +53,33 @@ private:
     bool on = false;
 };
 
+// Window that shows a hosted plugin's own editor.
+class PluginWindow : public juce::DocumentWindow
+{
+public:
+    PluginWindow (juce::AudioProcessor& proc, const juce::String& title, std::function<void()> onClose);
+    void closeButtonPressed() override { if (closeCallback) closeCallback(); }
+private:
+    std::function<void()> closeCallback;
+};
+
+// Shown in place of an embedded effect window when the selected slot is a hosted VST3 plugin.
+class Vst3Card : public juce::Component
+{
+public:
+    Vst3Card (const juce::String& name, const juce::String& maker, const juce::String& info, std::function<void()> openWindow);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+private:
+    juce::String name, maker, info;
+    juce::TextButton openBtn { "Open plugin window" };
+};
+
 // One line of the chain list: effect name, on/off, move up/down, remove.
 class SlotRow : public juce::Component
 {
 public:
-    SlotRow (int number, const juce::String& name, bool selected, bool bypassed);
+    SlotRow (int number, const juce::String& name, bool selected, bool bypassed, bool isPlugin = false);
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override { if (onSelect) onSelect(); }
@@ -67,7 +91,7 @@ public:
 private:
     int number;
     juce::String name;
-    bool selected;
+    bool selected, plugin = false;
     juce::TextButton power { "On" }, up { "Up" }, down { "Dn" }, remove { "X" };
 };
 
@@ -95,7 +119,15 @@ private:
     void showEmbedded();
     void layoutEmbedded();
     void showAddMenu();
+    void showFolderMenu();
     void showRigsMenu();
+    void pickVst3();
+    void startScan();
+    void openPluginWindow (juce::AudioProcessor*, const juce::String& title);
+    void closePluginWindows();
+    void updateStatus();
+    int  chain() const { return processor.selectedChain; }
+    void selectChain (int);
     void layout();
     juce::AffineTransform contentTransform() const;
     void setupStripSlider (juce::Slider&, juce::Label&, const juce::String& title, const juce::String& suffix);
@@ -109,6 +141,12 @@ private:
     juce::Component rowsHolder;
     std::vector<std::unique_ptr<SlotRow>> rows;
 
+    juce::TextButton mainTab { "Main chain" }, busTab { "Stereo bus" };
+    juce::ToggleButton busOn { "Bus on" };
+    juce::Label statusLabel;
+    std::unique_ptr<BA> busAtt;
+    std::map<juce::AudioProcessor*, std::unique_ptr<PluginWindow>> pluginWindows;
+    std::unique_ptr<juce::Thread> scanThread;
     juce::TextButton addBtn { "+ Add effect" }, saveBtn { "Save rig" }, loadBtn { "Load rig" },
                      rigsBtn { "Rigs" }, folderBtn { "Folder" }, fullBtn { "Full page" };
     juce::ComboBox inputBox;
@@ -125,6 +163,7 @@ private:
 
     juce::Rectangle<int> leftPanel, rightPanel, captionArea, effectArea;
     std::unique_ptr<juce::AudioProcessorEditor> embedded;
+    std::unique_ptr<Vst3Card> card;
     juce::AudioProcessor* embeddedFor = nullptr;
     int embeddedBaseW = 0, embeddedBaseH = 0;
 

@@ -10,6 +10,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WorkshopProcessor::createLay
             .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1); })
             .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })));
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "bypass", 1 }, "Bypass All", false));
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "buson", 1 }, "Stereo Bus On", true));
 
     // which of the two input channels feed the chain
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "inputsel", 1 }, "Input Select",
@@ -38,10 +39,34 @@ WorkshopProcessor::WorkshopProcessor()
       apvts (*this, nullptr, "STATE", createLayout())
 {
     getRigFolder();                               // make sure Documents/The Workshop exists
+    getAssetFolder ("ir");                        // and the IR / NAM library folders in AppData
+    getAssetFolder ("nam");
+
+    formats.addFormat (new juce::VST3PluginFormat());
+    if (auto xml = juce::XmlDocument::parse (pluginListFile()))
+        knownPlugins.recreateFromXml (*xml);
+
+    // If the program died while a plugin was loading, that plugin is the likely culprit: drop it.
+    const auto marker = loadingMarker();
+    if (marker.existsAsFile())
+    {
+        const auto path = marker.loadFileAsString().trim();
+        marker.deleteFile();
+        if (path.isNotEmpty())
+        {
+            addToBlacklist (path);
+            for (auto& t : knownPlugins.getTypes())
+                if (t.fileOrIdentifier == path) knownPlugins.removeType (t);
+            savePluginList();
+            status = "A plugin stopped the program last time and was dropped from the list: " + juce::File (path).getFileNameWithoutExtension();
+        }
+    }
 }
 
 WorkshopProcessor::~WorkshopProcessor()
 {
+    scanCancel = true;
+    lifeToken.reset();
     cancelPendingUpdate();
 }
 
@@ -63,11 +88,12 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     {
         const juce::ScopedLock sl (lock);
-        for (auto& s : slots)
-        {
-            s->proc->setPlayConfigDetails (2, 2, sr, block);
-            s->proc->prepareToPlay (sr, block);
-        }
+        for (auto& chain : slots)
+            for (auto& s : chain)
+            {
+                s->proc->setPlayConfigDetails (s->mono ? 1 : 2, s->mono ? 1 : 2, sr, block);
+                s->proc->prepareToPlay (sr, block);
+            }
     }
     updateLatency();
 }
@@ -77,23 +103,43 @@ void WorkshopProcessor::updateLatency()
     int total = 0;
     {
         const juce::ScopedLock sl (lock);
-        for (auto& s : slots)
-            if (s->proc != nullptr) total += s->proc->getLatencySamples();
+        for (auto& chain : slots)
+            for (auto& s : chain)
+                if (s->proc != nullptr) total += s->proc->getLatencySamples();
     }
     setLatencySamples (total);
 }
 
-void WorkshopProcessor::runChain (juce::AudioBuffer<float>& b)
+void WorkshopProcessor::processSlot (Slot& s, juce::AudioBuffer<float>& b)
+{
+    emptyMidi.clear();
+    if (s.mono)                                   // hosted plugin that only runs on one channel
+    {
+        float* p[1] = { b.getWritePointer (0) };
+        juce::AudioBuffer<float> one (p, 1, b.getNumSamples());
+        s.proc->processBlock (one, emptyMidi);
+        b.copyFrom (1, 0, b, 0, 0, b.getNumSamples());
+    }
+    else
+        s.proc->processBlock (b, emptyMidi);
+}
+
+void WorkshopProcessor::runChains (juce::AudioBuffer<float>& b)
 {
     const juce::ScopedTryLock tl (lock);
     if (! tl.isLocked()) return;                  // the chain is being edited: pass the audio through for this block
 
+    const bool busOn = apvts.getRawParameterValue ("buson")->load() > 0.5f;
     auto* playHead = getPlayHead();
-    for (auto& s : slots)
+    for (int c = 0; c < kNumChains; ++c)
     {
-        if (s->bypass.load()) continue;
-        s->proc->setPlayHead (playHead);          // the tremolo's tempo sync needs the host's tempo
-        s->proc->processBlock (b, emptyMidi);
+        if (c == 1 && ! busOn) break;
+        for (auto& s : slots[c])
+        {
+            if (s->bypass.load()) continue;
+            s->proc->setPlayHead (playHead);      // the tremolo's tempo sync (and hosted plugins) need the host's tempo
+            processSlot (*s, b);
+        }
     }
 }
 
@@ -138,7 +184,7 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         const int n = juce::jmin (block, total - start);
         float* p[2] = { ptr[0] + start, ptr[1] + start };
         juce::AudioBuffer<float> sub (p, 2, n);
-        if (! bypassAll) runChain (sub);
+        if (! bypassAll) runChains (sub);
     }
 
     float pl = 0.0f, pr = 0.0f;
@@ -151,6 +197,82 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
     peakL.store (juce::jmax (pl, peakL.load()));
     peakR.store (juce::jmax (pr, peakR.load()));
+}
+
+//==============================================================================
+// folders
+
+juce::File WorkshopProcessor::getRigFolder()
+{
+    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("The Workshop");
+    if (! dir.isDirectory()) dir.createDirectory();
+    return dir;
+}
+
+juce::File WorkshopProcessor::getDataFolder()
+{
+    auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("The Workshop");
+    if (! dir.isDirectory()) dir.createDirectory();
+    return dir;
+}
+
+juce::File WorkshopProcessor::getAssetFolder (const juce::String& kind)
+{
+    auto dir = getDataFolder().getChildFile (kind == "nam" ? "NAMs" : "IRs");
+    if (! dir.isDirectory()) dir.createDirectory();
+    return dir;
+}
+
+juce::File WorkshopProcessor::pluginDataFolder() const
+{
+    auto dir = getDataFolder().getChildFile ("VST3 Scan");
+    if (! dir.isDirectory()) dir.createDirectory();
+    return dir;
+}
+
+juce::Array<juce::File> WorkshopProcessor::listRigs() const
+{
+    auto files = getRigFolder().findChildFiles (juce::File::findFiles, false, "*.wrig");
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+               { return a.getFileName().compareNatural (b.getFileName()) < 0; });
+    return files;
+}
+
+// Copies a loaded IR / NAM model into the library folder (unless it is already there) and returns the library copy.
+juce::File WorkshopProcessor::importAsset (const juce::String& kind, const juce::File& source) const
+{
+    const auto folder = getAssetFolder (kind);
+    if (source.getParentDirectory() == folder) return source;
+
+    auto dest = folder.getChildFile (source.getFileName());
+    for (int n = 2; dest.existsAsFile() && dest.getSize() != source.getSize() && n < 1000; ++n)
+        dest = folder.getChildFile (source.getFileNameWithoutExtension() + " (" + juce::String (n) + ")" + source.getFileExtension());
+
+    if (! dest.existsAsFile() && ! source.copyFileTo (dest)) return source;       // could not copy: keep using the original
+    return dest;
+}
+
+// After a slot has been built from saved state: use the library copy of its IR / model (restoring it from the rig file if needed).
+void WorkshopProcessor::restoreAsset (Slot& slot, const juce::XmlElement& e, const juce::XmlElement& root)
+{
+    auto* user = dynamic_cast<AssetUser*> (slot.proc.get());
+    const auto name = e.getStringAttribute ("asset");
+    if (user == nullptr || name.isEmpty()) return;
+
+    const juce::String kind (user->assetKind());
+    auto file = getAssetFolder (kind).getChildFile (juce::File::createLegalFileName (name));
+    if (! file.existsAsFile())
+    {
+        for (auto* a : root.getChildWithTagNameIterator ("Asset"))
+            if (a->getStringAttribute ("name") == name && a->getStringAttribute ("kind") == kind)
+            {
+                juce::MemoryBlock mb;
+                if (mb.fromBase64Encoding (a->getStringAttribute ("data")) && mb.getSize() > 0)
+                    file.replaceWithData (mb.getData(), mb.getSize());
+                break;
+            }
+    }
+    if (file.existsAsFile()) user->loadAssetFile (file);
 }
 
 //==============================================================================
@@ -173,87 +295,325 @@ std::unique_ptr<WorkshopProcessor::Slot> WorkshopProcessor::makeSlot (EffectType
     return s;
 }
 
-int WorkshopProcessor::addEffect (EffectType t)
+std::unique_ptr<WorkshopProcessor::Slot> WorkshopProcessor::makeVst3Slot (std::unique_ptr<juce::AudioPluginInstance> inst,
+                                                                          const juce::PluginDescription& d,
+                                                                          const juce::String* base64State, bool bypassed,
+                                                                          juce::String& error)
 {
-    if (getNumSlots() >= kMaxSlots) return -1;
+    if (inst == nullptr) { error = "The plugin could not be created"; return nullptr; }
+
+    // run it as stereo in / stereo out; plugins that only do one channel run in mono and are copied to both sides
+    auto layout = inst->getBusesLayout();
+    bool mono = false;
+    auto tryLayout = [&] (const juce::AudioChannelSet& set)
+    {
+        auto l = layout;
+        if (l.inputBuses.size() > 0)  l.getChannelSet (true, 0)  = set;
+        if (l.outputBuses.size() > 0) l.getChannelSet (false, 0) = set;
+        if (inst->checkBusesLayoutSupported (l) && inst->setBusesLayout (l)) return true;
+        return false;
+    };
+    if (! tryLayout (juce::AudioChannelSet::stereo()))
+    {
+        if (tryLayout (juce::AudioChannelSet::mono())) mono = true;
+        else { error = d.name + " does not support a stereo or mono layout"; return nullptr; }
+    }
+
+    if (base64State != nullptr && base64State->isNotEmpty())
+    {
+        juce::MemoryBlock mb;
+        if (mb.fromBase64Encoding (*base64State) && mb.getSize() > 0)
+            inst->setStateInformation (mb.getData(), (int) mb.getSize());
+    }
+
+    auto s = std::make_unique<Slot>();
+    s->isVst3 = true;
+    s->desc = d;
+    s->mono = mono;
+    s->bypass = bypassed;
+    inst->setPlayConfigDetails (mono ? 1 : 2, mono ? 1 : 2, sr, block);
+    inst->prepareToPlay (sr, block);
+    s->proc = std::move (inst);
+    return s;
+}
+
+int WorkshopProcessor::addEffect (int chain, EffectType t)
+{
+    chain = juce::jlimit (0, kNumChains - 1, chain);
+    if (getNumSlots (chain) >= kMaxSlots) return -1;
     auto s = makeSlot (t, nullptr, false);       // built and prepared outside the lock
     if (s == nullptr) return -1;
 
     int index;
     {
         const juce::ScopedLock sl (lock);
-        slots.push_back (std::move (s));
-        index = (int) slots.size() - 1;
+        slots[chain].push_back (std::move (s));
+        index = (int) slots[chain].size() - 1;
     }
     updateLatency();
     sendChangeMessage();
     return index;
 }
 
-void WorkshopProcessor::removeSlot (int index)
+void WorkshopProcessor::addVst3 (int chain, const juce::PluginDescription& d, std::function<void (juce::String)> done)
+{
+    chain = juce::jlimit (0, kNumChains - 1, chain);
+    if (getNumSlots (chain) >= kMaxSlots) { done ("That chain is full"); return; }
+
+    struct Token { std::atomic<bool> finished { false }, abandoned { false }; };
+    auto token = std::make_shared<Token>();
+    std::weak_ptr<int> life (lifeToken);
+
+    loadingMarker().replaceWithText (d.fileOrIdentifier);        // dead-man marker: removed again once the load ends
+    formats.createPluginInstanceAsync (d, sr, block,
+        [this, life, token, d, chain, done] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String& err)
+        {
+            if (life.expired() || token->abandoned) return;      // too late: the instance is simply discarded
+            token->finished = true;
+            loadingMarker().deleteFile();
+
+            if (inst == nullptr) { done (err.isNotEmpty() ? err : "Could not load " + d.name); return; }
+            juce::String problem;
+            auto s = makeVst3Slot (std::move (inst), d, nullptr, false, problem);
+            if (s == nullptr) { done (problem); return; }
+
+            int index;
+            {
+                const juce::ScopedLock sl (lock);
+                slots[chain].push_back (std::move (s));
+                index = (int) slots[chain].size() - 1;
+            }
+            updateLatency();
+            selectedChain = chain;
+            selectedSlot = index;
+            sendChangeMessage();
+            done ({});
+        });
+
+    juce::Timer::callAfterDelay (kLoadTimeoutMs, [this, life, token, d, done]
+    {
+        if (life.expired() || token->finished) return;
+        token->abandoned = true;                                  // if it ever finishes, the instance is thrown away
+        loadingMarker().deleteFile();
+        dropPlugin (d);
+        done (d.name + " did not load within 60 seconds and was dropped from the list");
+    });
+}
+
+void WorkshopProcessor::removeSlot (int chain, int index)
 {
     std::unique_ptr<Slot> dead;
     {
         const juce::ScopedLock sl (lock);
-        if (! juce::isPositiveAndBelow (index, (int) slots.size())) return;
-        dead = std::move (slots[(size_t) index]);
-        slots.erase (slots.begin() + index);
+        if (! juce::isPositiveAndBelow (chain, kNumChains) || ! juce::isPositiveAndBelow (index, (int) slots[chain].size())) return;
+        dead = std::move (slots[chain][(size_t) index]);
+        slots[chain].erase (slots[chain].begin() + index);
     }
     dead.reset();                                // destroyed outside the lock (the editor must already be closed)
     updateLatency();
     sendChangeMessage();
 }
 
-void WorkshopProcessor::moveSlot (int from, int to)
+void WorkshopProcessor::moveSlot (int chain, int from, int to)
 {
     {
         const juce::ScopedLock sl (lock);
-        const int n = (int) slots.size();
+        if (! juce::isPositiveAndBelow (chain, kNumChains)) return;
+        auto& v = slots[chain];
+        const int n = (int) v.size();
         if (from < 0 || from >= n || to < 0 || to >= n || from == to) return;
-        auto s = std::move (slots[(size_t) from]);
-        slots.erase (slots.begin() + from);
-        slots.insert (slots.begin() + to, std::move (s));
+        auto s = std::move (v[(size_t) from]);
+        v.erase (v.begin() + from);
+        v.insert (v.begin() + to, std::move (s));
     }
     sendChangeMessage();
 }
 
-void WorkshopProcessor::setSlotBypass (int index, bool bypassed)
+void WorkshopProcessor::setSlotBypass (int chain, int index, bool bypassed)
 {
-    if (auto* s = getSlot (index)) s->bypass = bypassed;
+    if (auto* s = getSlot (chain, index)) s->bypass = bypassed;
 }
 
-int WorkshopProcessor::getNumSlots() const { const juce::ScopedLock sl (lock); return (int) slots.size(); }
-
-WorkshopProcessor::Slot* WorkshopProcessor::getSlot (int index) const
+int WorkshopProcessor::getNumSlots (int chain) const
 {
     const juce::ScopedLock sl (lock);
-    return juce::isPositiveAndBelow (index, (int) slots.size()) ? slots[(size_t) index].get() : nullptr;
+    return juce::isPositiveAndBelow (chain, kNumChains) ? (int) slots[chain].size() : 0;
 }
 
-juce::AudioProcessor* WorkshopProcessor::getSlotProcessor (int index) const
+WorkshopProcessor::Slot* WorkshopProcessor::getSlot (int chain, int index) const
 {
-    if (auto* s = getSlot (index)) return s->proc.get();
+    const juce::ScopedLock sl (lock);
+    if (! juce::isPositiveAndBelow (chain, kNumChains)) return nullptr;
+    return juce::isPositiveAndBelow (index, (int) slots[chain].size()) ? slots[chain][(size_t) index].get() : nullptr;
+}
+
+juce::AudioProcessor* WorkshopProcessor::getSlotProcessor (int chain, int index) const
+{
+    if (auto* s = getSlot (chain, index)) return s->proc.get();
     return nullptr;
 }
 
 //==============================================================================
-std::unique_ptr<juce::XmlElement> WorkshopProcessor::buildStateXml()
+// VST3 scanning. Each plugin file is examined by a helper program (TheWorkshopScanner) so a plugin that crashes or hangs
+// cannot take this program down; after 60 seconds the helper is killed and the plugin is dropped.
+
+namespace
+{
+    juce::File findScannerExe()
+    {
+       #if JUCE_WINDOWS
+        const juce::String exeName ("TheWorkshopScanner.exe");
+       #else
+        const juce::String exeName ("TheWorkshopScanner");
+       #endif
+        juce::Array<juce::File> candidates;
+        candidates.add (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (exeName));
+        candidates.add (juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("The Workshop").getChildFile (exeName));
+        candidates.add (juce::File::getSpecialLocation (juce::File::currentApplicationFile).getSiblingFile (exeName));
+        for (auto& f : candidates)
+            if (f.existsAsFile()) return f;
+        return {};
+    }
+}
+
+void WorkshopProcessor::addToBlacklist (const juce::String& path)
+{
+    juce::StringArray list;
+    blacklistFile().readLines (list);
+    list.removeEmptyStrings();
+    if (list.addIfNotAlreadyThere (path)) blacklistFile().replaceWithText (list.joinIntoString ("\n"));
+}
+
+void WorkshopProcessor::savePluginList()
+{
+    if (auto xml = knownPlugins.createXml()) xml->writeTo (pluginListFile());
+}
+
+void WorkshopProcessor::dropPlugin (const juce::PluginDescription& d)
+{
+    addToBlacklist (d.fileOrIdentifier);
+    knownPlugins.removeType (d);
+    savePluginList();
+}
+
+void WorkshopProcessor::scanForVst3()
+{
+    if (scanning.exchange (true)) return;
+    scanCancel = false;
+    scanDone = 0; scanTotal = 0; lastScanSkipped = 0;
+
+    juce::VST3PluginFormat fmt;
+    const auto paths = fmt.getDefaultLocationsToSearch();
+    const auto scanner = findScannerExe();
+
+    juce::StringArray blacklist;
+    blacklistFile().readLines (blacklist);
+    blacklist.removeEmptyStrings();
+
+    auto files = fmt.searchPathsForPlugins (paths, true, false);
+    for (int i = files.size(); --i >= 0;)                         // never load this program into itself
+        if (juce::File (files[i]).getFileNameWithoutExtension() == "The Workshop") files.remove (i);
+    scanTotal = files.size();
+
+    if (! scanner.existsAsFile())
+    {
+        // Helper missing: fall back to scanning inside this process (no 60 second limit, and a crashing plugin could take us down).
+        for (auto& path : files)
+        {
+            if (scanCancel) break;
+            ++scanDone;
+            if (blacklist.contains (path) || knownPlugins.isListingUpToDate (path, fmt)) continue;
+            { const juce::ScopedLock sl (statusLock); scanCurrent = juce::File (path).getFileNameWithoutExtension(); }
+            juce::OwnedArray<juce::PluginDescription> found;
+            knownPlugins.scanAndAddFile (path, true, found, fmt);
+        }
+    }
+    else
+    {
+        const auto outFile = pluginDataFolder().getChildFile ("scan-result.xml");
+        for (auto& path : files)
+        {
+            if (scanCancel) break;
+            ++scanDone;
+            if (blacklist.contains (path)) { ++lastScanSkipped; continue; }
+            if (knownPlugins.isListingUpToDate (path, fmt)) continue;
+            { const juce::ScopedLock sl (statusLock); scanCurrent = juce::File (path).getFileNameWithoutExtension(); }
+
+            outFile.deleteFile();
+            juce::ChildProcess child;
+            const auto cmd = scanner.getFullPathName().quoted() + " " + path.quoted() + " " + outFile.getFullPathName().quoted();
+            const bool finished = child.start (cmd) && child.waitForProcessToFinish (kLoadTimeoutMs);
+
+            if (! finished || child.getExitCode() != 0 || ! outFile.existsAsFile())   // hung for 60 seconds, crashed or could not start
+            {
+                if (! finished) child.kill();
+                blacklist.addIfNotAlreadyThere (path);
+                ++lastScanSkipped;
+                continue;
+            }
+            if (auto xml = juce::XmlDocument::parse (outFile))
+                for (auto* e : xml->getChildIterator())
+                {
+                    juce::PluginDescription d;
+                    if (d.loadFromXml (*e)) knownPlugins.addType (d);
+                }
+        }
+        outFile.deleteFile();
+        blacklistFile().replaceWithText (blacklist.joinIntoString ("\n"));
+    }
+
+    savePluginList();
+    { const juce::ScopedLock sl (statusLock); scanCurrent = {}; }
+    scanning = false;
+}
+
+//==============================================================================
+std::unique_ptr<juce::XmlElement> WorkshopProcessor::buildStateXml (bool forRigFile)
 {
     auto root = std::make_unique<juce::XmlElement> ("WorkshopState");
     root->setAttribute ("selected", selectedSlot);
+    root->setAttribute ("selectedChain", selectedChain);
     if (auto params = apvts.copyState().createXml())
         root->addChildElement (params.release());
 
+    juce::StringArray embedded;
     const juce::ScopedLock sl (lock);
-    for (auto& s : slots)
-    {
-        auto* e = root->createNewChildElement ("Slot");
-        e->setAttribute ("type", effectInfo (s->type).id);
-        e->setAttribute ("bypass", s->bypass.load() ? 1 : 0);
-        juce::MemoryBlock mb;
-        s->proc->getStateInformation (mb);
-        e->setAttribute ("state", mb.toBase64Encoding());
-    }
+    for (int c = 0; c < kNumChains; ++c)
+        for (auto& s : slots[c])
+        {
+            auto* e = root->createNewChildElement ("Slot");
+            e->setAttribute ("chain", c);
+            e->setAttribute ("type", s->isVst3 ? "vst3" : effectInfo (s->type).id);
+            e->setAttribute ("bypass", s->bypass.load() ? 1 : 0);
+            juce::MemoryBlock mb;
+            s->proc->getStateInformation (mb);
+            e->setAttribute ("state", mb.toBase64Encoding());
+            if (s->isVst3)
+                if (auto d = s->desc.createXml()) e->addChildElement (d.release());
+
+            // IRs and NAM models: keep a copy in the library folder, and (in rig files) inside the rig itself
+            if (auto* user = dynamic_cast<AssetUser*> (s->proc.get()))
+            {
+                const auto f = user->getAssetFile();
+                if (f.existsAsFile())
+                {
+                    const juce::String kind (user->assetKind());
+                    const auto lib = importAsset (kind, f);
+                    e->setAttribute ("asset", lib.getFileName());
+                    if (forRigFile && lib.getSize() <= 25 * 1024 * 1024 && embedded.addIfNotAlreadyThere (kind + "/" + lib.getFileName()))
+                    {
+                        juce::MemoryBlock data;
+                        if (lib.loadFileAsData (data))
+                        {
+                            auto* a = root->createNewChildElement ("Asset");
+                            a->setAttribute ("kind", kind);
+                            a->setAttribute ("name", lib.getFileName());
+                            a->setAttribute ("data", data.toBase64Encoding());
+                        }
+                    }
+                }
+            }
+        }
     return root;
 }
 
@@ -269,38 +629,68 @@ void WorkshopProcessor::handleAsyncUpdate()
     { const juce::ScopedLock sl (pendingLock); xml = std::move (pendingState); }
     if (xml == nullptr) return;
 
-    // build the new chain first, off the audio path
-    std::vector<std::unique_ptr<Slot>> fresh;
+    // build the new chains first, off the audio path
+    std::vector<std::unique_ptr<Slot>> fresh[kNumChains];
+    juce::StringArray warnings;
     for (auto* e : xml->getChildWithTagNameIterator ("Slot"))
     {
-        if ((int) fresh.size() >= kMaxSlots) break;
-        EffectType t;
-        if (! effectFromId (e->getStringAttribute ("type"), t)) continue;
+        const int chain = juce::jlimit (0, kNumChains - 1, e->getIntAttribute ("chain", 0));
+        if ((int) fresh[chain].size() >= kMaxSlots) continue;
         const auto state = e->getStringAttribute ("state");
-        if (auto s = makeSlot (t, &state, e->getIntAttribute ("bypass", 0) != 0))
-            fresh.push_back (std::move (s));
+        const bool byp = e->getIntAttribute ("bypass", 0) != 0;
+        std::unique_ptr<Slot> s;
+
+        if (e->getStringAttribute ("type") == "vst3")
+        {
+            juce::PluginDescription d;
+            if (auto* dx = e->getChildByName ("PLUGIN")) d.loadFromXml (*dx);
+            if (d.name.isEmpty()) continue;
+
+            // find the plugin in the scanned list (its file may have moved), and skip ones that were dropped
+            juce::StringArray blacklist;
+            blacklistFile().readLines (blacklist);
+            if (blacklist.contains (d.fileOrIdentifier)) { warnings.add (d.name + " was dropped earlier (it hung or crashed) and was left out"); continue; }
+
+            juce::String err;
+            loadingMarker().replaceWithText (d.fileOrIdentifier);
+            auto inst = formats.createPluginInstance (d, sr, block, err);
+            loadingMarker().deleteFile();
+            if (inst == nullptr) { warnings.add (d.name + ": " + (err.isNotEmpty() ? err : juce::String ("could not be loaded"))); continue; }
+            s = makeVst3Slot (std::move (inst), d, &state, byp, err);
+            if (s == nullptr) { warnings.add (err); continue; }
+        }
+        else
+        {
+            EffectType t;
+            if (! effectFromId (e->getStringAttribute ("type"), t)) continue;
+            s = makeSlot (t, &state, byp);
+            if (s == nullptr) continue;
+            restoreAsset (*s, *e, *xml);
+        }
+        fresh[chain].push_back (std::move (s));
     }
 
-    if (beforeChainChange) beforeChainChange();   // the editor closes the effect window it is showing
+    if (beforeChainChange) beforeChainChange();   // the editor closes the effect windows it is showing
 
-    std::vector<std::unique_ptr<Slot>> old;
+    std::vector<std::unique_ptr<Slot>> old[kNumChains];
     {
         const juce::ScopedLock sl (lock);
-        old.swap (slots);
-        slots.swap (fresh);
+        for (int c = 0; c < kNumChains; ++c) { old[c].swap (slots[c]); slots[c].swap (fresh[c]); }
     }
-    old.clear();
+    for (auto& o : old) o.clear();
 
     if (auto* p = xml->getChildByName (apvts.state.getType().toString()))
         apvts.replaceState (juce::ValueTree::fromXml (*p));
-    selectedSlot = juce::jlimit (-1, getNumSlots() - 1, xml->getIntAttribute ("selected", getNumSlots() > 0 ? 0 : -1));
+    selectedChain = juce::jlimit (0, kNumChains - 1, xml->getIntAttribute ("selectedChain", 0));
+    selectedSlot = juce::jlimit (-1, getNumSlots (selectedChain) - 1, xml->getIntAttribute ("selected", getNumSlots (selectedChain) > 0 ? 0 : -1));
     updateLatency();
+    { const juce::ScopedLock sl (statusLock); status = warnings.joinIntoString ("; "); }
     sendChangeMessage();
 }
 
 void WorkshopProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
-    if (auto xml = buildStateXml()) copyXmlToBinary (*xml, dest);
+    if (auto xml = buildStateXml (false)) copyXmlToBinary (*xml, dest);
 }
 
 void WorkshopProcessor::setStateInformation (const void* data, int size)
@@ -310,24 +700,9 @@ void WorkshopProcessor::setStateInformation (const void* data, int size)
             scheduleState (std::move (xml));
 }
 
-juce::File WorkshopProcessor::getRigFolder()
-{
-    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("The Workshop");
-    if (! dir.isDirectory()) dir.createDirectory();
-    return dir;
-}
-
-juce::Array<juce::File> WorkshopProcessor::listRigs() const
-{
-    auto files = getRigFolder().findChildFiles (juce::File::findFiles, false, "*.wrig");
-    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
-               { return a.getFileName().compareNatural (b.getFileName()) < 0; });
-    return files;
-}
-
 bool WorkshopProcessor::saveRigFile (const juce::File& f)
 {
-    auto xml = buildStateXml();
+    auto xml = buildStateXml (true);
     return xml != nullptr && xml->writeTo (f);
 }
 

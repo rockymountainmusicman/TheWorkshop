@@ -42,6 +42,9 @@ jobs:
           choco install innosetup -y --no-progress
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item -Recurse build/TheWorkshop_artefacts/Release/VST3 dist/VST3
+          New-Item -ItemType Directory -Force dist/Scanner | Out-Null
+          $scanner = Get-ChildItem -Path build -Recurse -Filter TheWorkshopScanner.exe | Select-Object -First 1
+          if ($scanner) { Copy-Item $scanner.FullName dist/Scanner/TheWorkshopScanner.exe }
           if (Test-Path build/TheWorkshop_artefacts/Release/Standalone) { Copy-Item -Recurse build/TheWorkshop_artefacts/Release/Standalone dist/Standalone }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TheWorkshop.iss
 

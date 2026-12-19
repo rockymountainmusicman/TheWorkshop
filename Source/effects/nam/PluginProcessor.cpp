@@ -161,6 +161,8 @@ juce::File NamFxProcessor::getLastFolder() const
 {
     const juce::ScopedLock sl (infoLock);
     if (modelPath.isNotEmpty()) return juce::File (modelPath).getParentDirectory();
+    const auto library = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("The Workshop").getChildFile ("NAMs");
+    if (library.isDirectory()) return library;
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
 }
 

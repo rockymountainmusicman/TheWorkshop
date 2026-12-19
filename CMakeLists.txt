@@ -61,6 +61,8 @@ target_sources(TheWorkshop PRIVATE
     Source/EffectFactory.h
     Source/WindowTweaks.cpp
     Source/WindowTweaks.h
+    Source/AssetUser.h
+    Source/Vst3Picker.h
     Source/dsp/InputGate.h
     Source/effects/nam/PluginProcessor.cpp
     Source/effects/nam/PluginEditor.cpp
@@ -92,7 +94,8 @@ target_sources(TheWorkshop PRIVATE
 target_compile_definitions(TheWorkshop PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0)
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_PLUGINHOST_VST3=1)        # lets the chain host third-party VST3 plugins
 
 target_link_libraries(TheWorkshop
     PRIVATE
@@ -103,6 +106,25 @@ target_link_libraries(TheWorkshop
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# Helper program that scans ONE VST3 file at a time, so a plugin that crashes or hangs while being scanned cannot take
+# The Workshop down with it (the helper is killed after 60 seconds and the plugin is dropped from the list).
+juce_add_gui_app(TheWorkshopScanner PRODUCT_NAME "TheWorkshopScanner" COMPANY_NAME "uFx")
+target_sources(TheWorkshopScanner PRIVATE Scanner/Scanner.cpp)
+target_compile_definitions(TheWorkshopScanner PRIVATE
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_DISPLAY_SPLASH_SCREEN=0
+    JUCE_STRICT_REFCOUNTEDPOINTER=1 JUCE_APPLICATION_NAME_STRING="TheWorkshopScanner"
+    JUCE_APPLICATION_VERSION_STRING="1.0")
+target_link_libraries(TheWorkshopScanner PRIVATE
+    juce::juce_audio_processors
+    PUBLIC juce::juce_recommended_config_flags)
+
+# keep the helper next to the standalone app, where the app looks for it first
+if(TARGET TheWorkshop_Standalone)
+    add_dependencies(TheWorkshop_Standalone TheWorkshopScanner)
+    add_custom_command(TARGET TheWorkshop_Standalone POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:TheWorkshopScanner> $<TARGET_FILE_DIR:TheWorkshop_Standalone>)
+endif()
 
 # Optional ASIO driver support (Windows). Steinberg's ASIO SDK is not bundled: download it from Steinberg,
 # and put its "common" folder inside this repo (asiosdk/common is already provided). If it is
