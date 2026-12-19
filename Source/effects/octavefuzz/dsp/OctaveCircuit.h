@@ -1,0 +1,246 @@
+#pragma once
+// ---------------------------------------------------------------------------
+//  OctaveCircuit.h  -  model of a classic 4-transistor octave-up fuzz
+//
+//  JUCE-free so it can be unit-tested with a plain compiler.
+//  Signal path (see docs/circuit-notes.md):
+//
+//    input HPF/LPF -> Q1/Q2 gain stage (DRIVE) -> asymmetric transistor clip
+//      -> C6 coupling HPF -> Q3 phase splitter (clip)
+//      -> two diodes into R17 = full-wave rectifier (the octave)
+//      -> C10 / C11 / C12 coupling, VOLUME, Q4 buffer
+//
+//  Everything is double precision in "volts" (1.0 = 1 V). Run it oversampled:
+//  the rectifier generates a lot of high harmonics.
+// ---------------------------------------------------------------------------
+
+#include <algorithm>
+#include <cmath>
+
+namespace octave
+{
+constexpr double pi = 3.14159265358979323846;
+
+// ------------------------------- parts list --------------------------------
+namespace parts
+{
+    // input network
+    constexpr double R1 = 2.2e6, R3 = 820.0e3, R4 = 680.0e3;
+    constexpr double C2 = 10.0e-9, C3 = 470.0e-12;
+    constexpr double sourceZ = 20.0e3;            // assumed pickup/cable impedance against C3
+
+    // coupling into the phase splitter
+    constexpr double R9 = 39.0e3, R11 = 470.0e3, R12 = 330.0e3, C6 = 10.0e-9;
+
+    // phase splitter bias + rectifier
+    constexpr double R15 = 2.2e6, R16 = 820.0e3, R17 = 100.0e3;
+    constexpr double C10 = 10.0e-9;
+    constexpr double Vc0 = 6.65;                  // Q3 collector DC (estimated)
+    constexpr double Ve0 = 2.35;                  // Q3 emitter DC   (estimated)
+
+    // output
+    constexpr double P2 = 1.0e6;
+    constexpr double C11 = 10.0e-9, R18 = 2.2e6, R19 = 2.2e6;
+    constexpr double C12 = 100.0e-9, R21 = 150.0e3;
+
+    // 1N4148 (SPICE defaults)
+    constexpr double diodeIs = 2.52e-9;
+    constexpr double diodeN  = 1.752;
+    constexpr double thermalV = 0.02585;
+}
+
+// --------------------------------- filters ---------------------------------
+struct OnePole
+{
+    double b0 = 1, b1 = 0, a1 = 0, x1 = 0, y1 = 0;
+
+    void setHighpass (double fc, double fs)
+    {
+        const double k = std::tan (pi * fc / fs);
+        b0 = 1.0 / (1.0 + k); b1 = -b0; a1 = (k - 1.0) / (1.0 + k);
+    }
+    void setLowpass (double fc, double fs)
+    {
+        const double k = std::tan (pi * fc / fs);
+        b0 = k / (1.0 + k); b1 = b0; a1 = (k - 1.0) / (1.0 + k);
+    }
+    void reset() { x1 = y1 = 0.0; }
+    double process (double x)
+    {
+        const double y = b0 * x + b1 * x1 - a1 * y1;
+        x1 = x; y1 = y;
+        return y;
+    }
+};
+
+inline double rcCorner (double r, double c) { return 1.0 / (2.0 * pi * r * c); }
+
+// Asymmetric soft clip: different headroom for positive and negative swings.
+inline double asymClip (double x, double posLimit, double negLimit)
+{
+    return x >= 0.0 ? posLimit * std::tanh (x / posLimit)
+                    : negLimit * std::tanh (x / negLimit);
+}
+
+// ------------------------------ rectifier ----------------------------------
+// D1 and D2 both feed node N, which has R17 to ground. The phase splitter
+// gives A = A0 - s (collector, inverted) and B = B0 + s (emitter). R15/R16
+// pre-bias both diodes to just below conduction, which is what lets small
+// signals through. Bias values come from solving the DC network.
+struct RectifierBias { double A0 = 0.8, B0 = 0.8, N0 = 0.45; };
+
+inline double solveAnodeBias (double vSupply, double rBias, double n0)
+{
+    using namespace parts;
+    const double nVt = diodeN * thermalV;
+    double lo = n0, hi = vSupply;
+    for (int i = 0; i < 80; ++i)
+    {
+        const double mid = 0.5 * (lo + hi);
+        const double iR = (vSupply - mid) / rBias;
+        const double iD = diodeIs * (std::exp (std::min ((mid - n0) / nVt, 40.0)) - 1.0);
+        if (iD > iR) hi = mid; else lo = mid;
+    }
+    return 0.5 * (lo + hi);
+}
+
+inline RectifierBias solveRectifierBias()
+{
+    using namespace parts;
+    RectifierBias b;
+    double n0 = 0.4;
+    for (int it = 0; it < 80; ++it)
+    {
+        b.A0 = solveAnodeBias (Vc0, R15, n0);
+        b.B0 = solveAnodeBias (Ve0, R16, n0);
+        const double i1 = (Vc0 - b.A0) / R15, i2 = (Ve0 - b.B0) / R16;
+        n0 += 0.5 * ((i1 + i2) * R17 - n0);
+    }
+    b.N0 = n0;
+    return b;
+}
+
+class Rectifier
+{
+public:
+    void prepare (const RectifierBias& b) { bias = b; v = b.N0; }
+    void reset() { v = bias.N0; }
+    const RectifierBias& getBias() const { return bias; }
+
+    double process (double s)
+    {
+        using namespace parts;
+        const double nVt = diodeN * thermalV;
+        const double A = bias.A0 - s, B = bias.B0 + s;
+
+        for (int it = 0; it < 24; ++it)
+        {
+            const double e1 = std::exp (std::clamp ((A - v) / nVt, -40.0, 40.0));
+            const double e2 = std::exp (std::clamp ((B - v) / nVt, -40.0, 40.0));
+            const double f  = diodeIs * (e1 - 1.0) + diodeIs * (e2 - 1.0) - v / R17;
+            const double df = -diodeIs / nVt * (e1 + e2) - 1.0 / R17;
+            const double dv = std::clamp (-f / df, -0.5, 0.5);
+            v += dv;
+            if (std::abs (dv) < 1.0e-9) break;
+        }
+        return v;
+    }
+
+private:
+    RectifierBias bias;
+    double v = 0.45;
+};
+
+// ------------------------------- the effect --------------------------------
+struct ChannelParams
+{
+    double drive = 0.3, volume = 0.7, blend = 0.0;   // 0..1
+    double inGain = 1.0, outGain = 1.0;              // linear, applied to FS audio
+    bool   active = true;
+};
+
+class OctaveChannel
+{
+public:
+    void prepare (double sampleRate)
+    {
+        using namespace parts;
+        fs = sampleRate;
+
+        const double rBase = 1.0 / (1.0 / R3 + 1.0 / R4);               // C1 grounds the supply side
+        const double rIn   = 1.0 / (1.0 / R1 + 1.0 / rBase);
+        inHP.setHighpass (rcCorner (rIn, C2), fs);                       // ~50 Hz
+        inLP.setLowpass  (rcCorner (sourceZ, C3), fs);                   // ~17 kHz
+        stageLP.setLowpass (9000.0, fs);                                 // gain-stage bandwidth
+        c6HP.setHighpass (rcCorner (R9 + 1.0 / (1.0 / R11 + 1.0 / R12), C6), fs);   // ~68 Hz
+        c10HP.setHighpass (rcCorner (P2, C10), fs);                      // ~16 Hz
+        c11HP.setHighpass (rcCorner (1.0 / (1.0 / R18 + 1.0 / R19), C11), fs);      // ~14 Hz
+        c12HP.setHighpass (rcCorner (R21, C12), fs);                     // ~11 Hz
+
+        rectifier.prepare (solveRectifierBias());
+        reset();
+        current = target;
+        bypassMix = target.active ? 1.0 : 0.0;
+        refresh();
+    }
+
+    void reset()
+    {
+        inHP.reset(); inLP.reset(); stageLP.reset(); c6HP.reset();
+        c10HP.reset(); c11HP.reset(); c12HP.reset(); rectifier.reset();
+    }
+
+    void setTarget (const ChannelParams& p) { target = p; }
+
+    // call every ~64 oversampled samples
+    void updateCoefficients()
+    {
+        const double s = 0.2;
+        current.drive   += (target.drive   - current.drive)   * s;
+        current.volume  += (target.volume  - current.volume)  * s;
+        current.blend   += (target.blend   - current.blend)   * s;
+        current.inGain  += (target.inGain  - current.inGain)  * s;
+        current.outGain += (target.outGain - current.outGain) * s;
+        bypassMix       += ((target.active ? 1.0 : 0.0) - bypassMix) * s;
+        refresh();
+    }
+
+    // x: audio in full-scale units. Returns audio in full-scale units.
+    double process (double x)
+    {
+        // map FS to volts (roughly guitar level), then through the circuit
+        double v = inLP.process (inHP.process (x * 0.5 * current.inGain));
+
+        // Q1/Q2 gain stage, then transistor-ish asymmetric clipping
+        v = asymClip (v * gainLin, 2.0, 3.0);
+        v = stageLP.process (v);
+        v = c6HP.process (v);
+
+        // Q3 phase splitter: limited headroom, asymmetric
+        const double s = asymClip (v, 1.75, 2.3);
+
+        // diodes + R17: full-wave rectifier
+        const double n = rectifier.process (s) - rectifier.getBias().N0;
+
+        // C10 -> VOLUME -> C11 -> Q4 buffer -> C12
+        double w = c12HP.process (c11HP.process (c10HP.process (n)));
+        w *= current.volume * current.volume;
+
+        const double wet = (w * 0.4) * current.outGain + current.blend * x;
+        return bypassMix * wet + (1.0 - bypassMix) * x;
+    }
+
+private:
+    void refresh()
+    {
+        gainLin = std::pow (10.0, (12.0 + 44.0 * current.drive) / 20.0);   // +12..+56 dB
+    }
+
+    double fs = 48000.0;
+    ChannelParams target, current;
+    double bypassMix = 1.0, gainLin = 10.0;
+    OnePole inHP, inLP, stageLP, c6HP, c10HP, c11HP, c12HP;
+    Rectifier rectifier;
+};
+
+} // namespace octave

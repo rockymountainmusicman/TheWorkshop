@@ -1,0 +1,108 @@
+#pragma once
+
+#include "PluginProcessor.h"
+
+// Simple horizontal peak meter, -60 .. +6 dB.
+class PeakMeter : public juce::Component
+{
+public:
+    void tick (float peak)
+    {
+        const float db = juce::Decibels::gainToDecibels (peak, -60.0f);
+        level = db > level ? db : juce::jmax (db, level - 2.5f);
+        repaint();
+    }
+    void paint (juce::Graphics& g) override
+    {
+        auto b = getLocalBounds().toFloat();
+        g.setColour (juce::Colour (0xff0e1014));
+        g.fillRoundedRectangle (b, 3.0f);
+        auto toX = [&] (float db) { return b.getX() + b.getWidth() * juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f); };
+        auto fill = [&] (float from, float to, juce::Colour c)
+        {
+            const float x0 = toX (from), x1 = juce::jmin (toX (level), toX (to));
+            if (x1 > x0) { g.setColour (c); g.fillRect (x0, b.getY(), x1 - x0, b.getHeight()); }
+        };
+        fill (-60.0f, -12.0f, juce::Colour (0xff3fb950));
+        fill (-12.0f,  -3.0f, juce::Colour (0xffd29922));
+        fill ( -3.0f,   6.0f, juce::Colour (0xfff85149));
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.fillRect (toX (0.0f), b.getY(), 1.0f, b.getHeight());
+    }
+
+private:
+    float level = -60.0f;
+};
+
+// One line of the chain list: effect name, on/off, move up/down, remove.
+class SlotRow : public juce::Component
+{
+public:
+    SlotRow (int number, const juce::String& name, bool selected, bool bypassed);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override { if (onSelect) onSelect(); }
+    void setSelected (bool s) { if (s != selected) { selected = s; repaint(); } }
+
+    std::function<void()> onSelect, onRemove, onUp, onDown;
+    std::function<void (bool)> onBypass;
+
+private:
+    int number;
+    juce::String name;
+    bool selected;
+    juce::TextButton power { "On" }, up { "Up" }, down { "Dn" }, remove { "X" };
+};
+
+class WorkshopEditor : public juce::AudioProcessorEditor,
+                       private juce::ChangeListener,
+                       private juce::Timer
+{
+public:
+    explicit WorkshopEditor (WorkshopProcessor&);
+    ~WorkshopEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
+    using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
+    void syncFromProcessor();
+    void rebuildRows();
+    void selectSlot (int index);
+    void closeEmbedded();
+    void showEmbedded();
+    void layoutEmbedded();
+    void showAddMenu();
+    void layout();
+
+    WorkshopProcessor& processor;
+
+    juce::Component content;   // everything is drawn at a fixed base size and scaled to the window
+    static constexpr int baseW = 1400, baseH = 860;
+
+    juce::Viewport viewport;
+    juce::Component rowsHolder;
+    std::vector<std::unique_ptr<SlotRow>> rows;
+
+    juce::TextButton addBtn { "+ Add effect" }, saveBtn { "Save rig" }, loadBtn { "Load rig" };
+    juce::ToggleButton bypassAll { "Bypass all" };
+    juce::Slider master;
+    juce::Label masterLabel;
+    PeakMeter meterL, meterR;
+
+    juce::Rectangle<int> leftPanel, rightPanel, captionArea, effectArea;
+    std::unique_ptr<juce::AudioProcessorEditor> embedded;
+    juce::AudioProcessor* embeddedFor = nullptr;
+    int embeddedBaseW = 0, embeddedBaseH = 0;
+
+    std::unique_ptr<SA> masterAtt;
+    std::unique_ptr<BA> bypassAtt;
+    std::unique_ptr<juce::FileChooser> chooser;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WorkshopEditor)
+};

@@ -1,0 +1,24 @@
+// All nine effects live in one program. This checks that their JUCE-free DSP headers can be compiled together
+// (no clashing names; the tremolo header needs JUCE and is covered by the real build) and that a few of their core pieces still behave.
+#include "king/dsp/KingCircuit.h"
+#include "octavefuzz/dsp/OctaveCircuit.h"
+#include "horseman/dsp/GoldCircuit.h"
+#include "uf76/dsp/OpticalComp.h"
+#include "steward/dsp/LevelRider.h"
+#include "sculptor/dsp/SculptDsp.h"
+#include <cstdio>
+
+int main()
+{
+    int failures = 0;
+    auto check = [&] (bool ok, const char* msg) { if (! ok) { std::printf ("FAIL: %s\n", msg); ++failures; } };
+
+    check (std::abs (sculpt::decayT60 (100.0) - 2.0) < 1e-9, "sculptor decay mapping");
+    check (std::abs (sculpt::Tube::process (0.3, 0.0) - 0.3) < 1e-12, "tube bypass");
+
+    steward::Params p;
+    check (p.autoLevel && p.refDbfs == -18.0, "steward defaults");
+
+    std::printf (failures == 0 ? "All coexistence checks passed\n" : "Some checks failed\n");
+    return failures == 0 ? 0 : 1;
+}
