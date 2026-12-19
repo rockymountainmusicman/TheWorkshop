@@ -25,12 +25,13 @@ void E80Lcd::paint (juce::Graphics& g)
         for (int c = 0; c < 16; ++c)
             g.fillRect (glass.getX() + 6.0f + c * cw + 1.0f, glass.getY() + 5.0f + r * ch + 2.0f, cw - 2.0f, ch - 4.0f);
     g.setColour (juce::Colour (0xff10200a));
-    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), ch * 0.78f, juce::Font::bold));
+    // the font must fit one cell: otherwise JUCE draws "..." in place of a character that is too wide
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), juce::jmin (ch * 0.72f, cw * 1.3f), juce::Font::bold));
     const juce::String lines[2] = { fit16 (l1), fit16 (l2) };
     for (int r = 0; r < 2; ++r)
         for (int c = 0; c < 16; ++c)
             g.drawText (juce::String::charToString (lines[r][c]),
-                        juce::Rectangle<float> (glass.getX() + 6.0f + c * cw, glass.getY() + 5.0f + r * ch, cw, ch), juce::Justification::centred);
+                        juce::Rectangle<float> (glass.getX() + 6.0f + c * cw, glass.getY() + 5.0f + r * ch, cw, ch), juce::Justification::centred, false);
 }
 
 void E80Digits::paint (juce::Graphics& g)
