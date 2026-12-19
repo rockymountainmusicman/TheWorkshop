@@ -84,13 +84,14 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override { if (onSelect) onSelect(); }
     void setSelected (bool s) { if (s != selected) { selected = s; repaint(); } }
+    void setTag (const juce::String& t) { if (t != tag) { tag = t; repaint(); } }   // L / R / M, plus the pan when it is not centred
 
     std::function<void()> onSelect, onRemove, onUp, onDown;
     std::function<void (bool)> onBypass;
 
 private:
     int number;
-    juce::String name;
+    juce::String name, tag;
     bool selected, plugin = false;
     juce::TextButton power { "On" }, up { "Up" }, down { "Dn" }, remove { "X" };
 };
@@ -121,6 +122,11 @@ private:
     void showAddMenu();
     void showFolderMenu();
     void showRigsMenu();
+    void showPacksMenu();
+    void exportPack();
+    void importPack();
+    void syncSideControls();
+    void updateRowTag (int index);
     void pickVst3();
     void startScan();
     void openPluginWindow (juce::AudioProcessor*, const juce::String& title);
@@ -148,7 +154,12 @@ private:
     std::map<juce::AudioProcessor*, std::unique_ptr<PluginWindow>> pluginWindows;
     std::unique_ptr<juce::Thread> scanThread;
     juce::TextButton addBtn { "+ Add effect" }, saveBtn { "Save rig" }, loadBtn { "Load rig" },
-                     rigsBtn { "Rigs" }, folderBtn { "Folder" }, fullBtn { "Full page" };
+                     rigsBtn { "Rigs" }, folderBtn { "Folder" }, packsBtn { "Packs" }, fullBtn { "Full page" };
+
+    // side and pan of the selected slot
+    juce::Label sideLabel, panLabel;
+    juce::ComboBox sideBox;
+    juce::Slider panSlider;
     juce::ComboBox inputBox;
     juce::Label inputLabel;
     juce::ToggleButton gateOn { "Gate" };

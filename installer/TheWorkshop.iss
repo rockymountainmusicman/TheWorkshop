@@ -26,6 +26,7 @@ Name: "standalone"; Description: "Standalone application"; Types: full
 [Files]
 Source: "dist\VST3\The Workshop.vst3\*"; DestDir: "{commoncf64}\VST3\The Workshop.vst3"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: vst3
 Source: "dist\Scanner\TheWorkshopScanner.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: vst3
+Source: "dist\Scanner\TheWorkshopPackInstaller.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: vst3
 Source: "dist\Standalone\The Workshop.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: standalone
 
 [Icons]

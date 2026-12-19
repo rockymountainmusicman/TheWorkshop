@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "EffectFactory.h"
 #include "dsp/InputGate.h"
+#include "dsp/SlotRouting.h"
 
 // The Workshop: two chains - the main chain and a stereo bus that runs after it - each holding the built-in effects and/or hosted
 // VST3 plugins. Every built-in effect keeps its own controls and window.
@@ -23,6 +24,15 @@ public:
         bool mono = false;                      // hosted plugin that only supports one channel
         std::unique_ptr<juce::AudioProcessor> proc;
         std::atomic<bool> bypass { false };
+
+        // which side(s) the slot works on, and its pan (see dsp/SlotRouting.h); saved with rigs and sessions
+        std::atomic<int>   side { wsroute::stereo };
+        std::atomic<float> pan { 0.0f };          // -1 hard left .. +1 hard right
+
+        // audio thread only
+        wsroute::HoldDelay hold;                  // delays the untouched side by the slot's latency
+        wsroute::Gains lastGains;
+        int lastSide = -1;
 
         juce::String name() const { return isVst3 ? desc.name : juce::String (effectInfo (type).name); }
     };
@@ -64,12 +74,17 @@ public:
     int  getNumSlots (int chain) const;
     Slot* getSlot (int chain, int index) const;             // message thread only
     juce::AudioProcessor* getSlotProcessor (int chain, int index) const;
+    void setSlotSide (int chain, int index, int side);
+    void setSlotPan (int chain, int index, float pan);      // -1 .. +1
 
     // --- folders ---
     static juce::File getRigFolder();                       // Documents / The Workshop (saved rigs)
     static juce::File getDataFolder();                      // AppData / Roaming / The Workshop
     static juce::File getAssetFolder (const juce::String& kind);   // .../IRs or .../NAMs
     juce::Array<juce::File> listRigs() const;
+
+    // --- packs (rigs bundled with their IRs and NAM models; see pack/PackFormat.h) ---
+    static juce::File findPackInstallerExe();               // the installer program, or an empty File if it is not installed
 
     bool saveRigFile (const juce::File&);
     bool loadRigFile (const juce::File&);
@@ -131,6 +146,7 @@ private:
 
     double sr = 44100.0;
     int block = 512;
+    juce::AudioBuffer<float> scratch;             // a slot's input when it runs on one side or in mono
     juce::SmoothedValue<float> masterSm;
     wsgate::InputGate gate;
     juce::MidiBuffer emptyMidi;

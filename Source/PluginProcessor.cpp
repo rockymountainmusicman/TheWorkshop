@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "AssetUser.h"
 #include "PluginEditor.h"
+#include "pack/PackFormat.h"
 
 juce::AudioProcessorValueTreeState::ParameterLayout WorkshopProcessor::createLayout()
 {
@@ -89,11 +90,14 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     {
         const juce::ScopedLock sl (lock);
+        scratch.setSize (2, block, false, true, false);
         for (auto& chain : slots)
             for (auto& s : chain)
             {
                 s->proc->setPlayConfigDetails (s->mono ? 1 : 2, s->mono ? 1 : 2, sr, block);
                 s->proc->prepareToPlay (sr, block);
+                s->hold.prepare();
+                s->lastSide = -1;
             }
     }
     updateLatency();
@@ -111,18 +115,82 @@ void WorkshopProcessor::updateLatency()
     setLatencySamples (total);
 }
 
+namespace
+{
+    void runEffect (WorkshopProcessor::Slot& s, juce::AudioBuffer<float>& b, juce::MidiBuffer& midi)
+    {
+        midi.clear();
+        if (s.mono)                               // hosted plugin that only runs on one channel
+        {
+            float* p[1] = { b.getWritePointer (0) };
+            juce::AudioBuffer<float> one (p, 1, b.getNumSamples());
+            s.proc->processBlock (one, midi);
+            b.copyFrom (1, 0, b, 0, 0, b.getNumSamples());
+        }
+        else
+            s.proc->processBlock (b, midi);
+    }
+}
+
 void WorkshopProcessor::processSlot (Slot& s, juce::AudioBuffer<float>& b)
 {
-    emptyMidi.clear();
-    if (s.mono)                                   // hosted plugin that only runs on one channel
+    const int n = b.getNumSamples();
+    const int side = juce::jlimit (0, wsroute::kNumSides - 1, s.side.load());
+    if (side != s.lastSide)                       // switching side: forget what the hold line held for the old side
     {
-        float* p[1] = { b.getWritePointer (0) };
-        juce::AudioBuffer<float> one (p, 1, b.getNumSamples());
-        s.proc->processBlock (one, emptyMidi);
-        b.copyFrom (1, 0, b, 0, 0, b.getNumSamples());
+        s.hold.reset();
+        s.lastGains = {};
+        s.lastSide = side;
+    }
+
+    float* L = b.getWritePointer (0);
+    float* R = b.getWritePointer (1);
+
+    if (side == wsroute::stereo)
+    {
+        runEffect (s, b, emptyMidi);
+        const auto g = wsroute::balanceGains (s.pan.load());
+        if (g.l != 1.0f || g.r != 1.0f || s.lastGains.l != 1.0f || s.lastGains.r != 1.0f)   // centred: audio untouched
+            wsroute::applyRamp (L, R, n, s.lastGains, g);
+        s.lastGains = g;
+        return;
+    }
+
+    if (scratch.getNumSamples() < n || scratch.getNumChannels() < 2) { runEffect (s, b, emptyMidi); return; }   // not prepared
+
+    // the slot's input: one side on both of its channels, or the mono sum
+    float* a = scratch.getWritePointer (0);
+    float* c = scratch.getWritePointer (1);
+    for (int i = 0; i < n; ++i)
+    {
+        const float x = side == wsroute::leftOnly ? L[i] : side == wsroute::rightOnly ? R[i] : 0.5f * (L[i] + R[i]);
+        a[i] = x;
+        c[i] = x;
+    }
+    float* sp[2] = { a, c };
+    juce::AudioBuffer<float> sb (sp, 2, n);
+    runEffect (s, sb, emptyMidi);
+    for (int i = 0; i < n; ++i) a[i] = 0.5f * (a[i] + c[i]);   // its output, as one channel
+
+    const int latency = s.proc->getLatencySamples();
+    if (side == wsroute::leftOnly)
+    {
+        juce::FloatVectorOperations::copy (L, a, n);
+        s.hold.process (R, n, latency);           // the right side waits for the left, so an L/R pair stays in time
+    }
+    else if (side == wsroute::rightOnly)
+    {
+        juce::FloatVectorOperations::copy (R, a, n);
+        s.hold.process (L, n, latency);
     }
     else
-        s.proc->processBlock (b, emptyMidi);
+    {
+        juce::FloatVectorOperations::copy (L, a, n);
+        juce::FloatVectorOperations::copy (R, a, n);
+        const auto g = wsroute::panGains (s.pan.load());
+        wsroute::applyRamp (L, R, n, s.lastGains, g);
+        s.lastGains = g;
+    }
 }
 
 void WorkshopProcessor::runChains (juce::AudioBuffer<float>& b)
@@ -233,9 +301,15 @@ juce::File WorkshopProcessor::pluginDataFolder() const
 
 juce::Array<juce::File> WorkshopProcessor::listRigs() const
 {
-    auto files = getRigFolder().findChildFiles (juce::File::findFiles, false, "*.wrig");
-    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
-               { return a.getFileName().compareNatural (b.getFileName()) < 0; });
+    // rigs in the folder itself first, then the ones in sub-folders (installed packs), each group by name
+    const auto root = getRigFolder();
+    auto files = root.findChildFiles (juce::File::findFiles, true, "*.wrig");
+    std::sort (files.begin(), files.end(), [root] (const juce::File& a, const juce::File& b)
+               {
+                   const bool ta = a.getParentDirectory() == root, tb = b.getParentDirectory() == root;
+                   if (ta != tb) return ta;
+                   return a.getRelativePathFrom (root).compareNatural (b.getRelativePathFrom (root)) < 0;
+               });
     return files;
 }
 
@@ -261,18 +335,22 @@ void WorkshopProcessor::restoreAsset (Slot& slot, const juce::XmlElement& e, con
     if (user == nullptr || name.isEmpty()) return;
 
     const juce::String kind (user->assetKind());
-    auto file = getAssetFolder (kind).getChildFile (juce::File::createLegalFileName (name));
-    if (! file.existsAsFile())
-    {
-        for (auto* a : root.getChildWithTagNameIterator ("Asset"))
-            if (a->getStringAttribute ("name") == name && a->getStringAttribute ("kind") == kind)
+    auto file = getAssetFolder (kind).getChildFile (wspack::safeFileName (name));
+
+    // A rig file carries its own copy. Use the library file only if it is the same; if another file with that name is in the
+    // library (for example from someone else's pack), the rig's copy is stored beside it as "name (2)" and that one is used.
+    for (auto* a : root.getChildWithTagNameIterator ("Asset"))
+        if (a->getStringAttribute ("name") == name && a->getStringAttribute ("kind") == kind)
+        {
+            juce::MemoryBlock mb;
+            if (mb.fromBase64Encoding (a->getStringAttribute ("data")) && mb.getSize() > 0)
             {
-                juce::MemoryBlock mb;
-                if (mb.fromBase64Encoding (a->getStringAttribute ("data")) && mb.getSize() > 0)
-                    file.replaceWithData (mb.getData(), mb.getSize());
-                break;
+                bool wrote = false;
+                const auto placed = wspack::placeAsset (getAssetFolder (kind), file.getFileName(), mb, wrote);
+                if (placed != juce::File()) file = placed;
             }
-    }
+            break;
+        }
     if (file.existsAsFile()) user->loadAssetFile (file);
 }
 
@@ -291,6 +369,7 @@ std::unique_ptr<WorkshopProcessor::Slot> WorkshopProcessor::makeSlot (EffectType
             s->proc->setStateInformation (mb.getData(), (int) mb.getSize());
     }
     s->bypass = bypassed;
+    s->hold.prepare();
     s->proc->setPlayConfigDetails (2, 2, sr, block);
     s->proc->prepareToPlay (sr, block);
     return s;
@@ -332,6 +411,7 @@ std::unique_ptr<WorkshopProcessor::Slot> WorkshopProcessor::makeVst3Slot (std::u
     s->desc = d;
     s->mono = mono;
     s->bypass = bypassed;
+    s->hold.prepare();
     inst->setPlayConfigDetails (mono ? 1 : 2, mono ? 1 : 2, sr, block);
     inst->prepareToPlay (sr, block);
     s->proc = std::move (inst);
@@ -435,6 +515,16 @@ void WorkshopProcessor::setSlotBypass (int chain, int index, bool bypassed)
     if (auto* s = getSlot (chain, index)) s->bypass = bypassed;
 }
 
+void WorkshopProcessor::setSlotSide (int chain, int index, int side)
+{
+    if (auto* s = getSlot (chain, index)) s->side = juce::jlimit (0, wsroute::kNumSides - 1, side);
+}
+
+void WorkshopProcessor::setSlotPan (int chain, int index, float pan)
+{
+    if (auto* s = getSlot (chain, index)) s->pan = juce::jlimit (-1.0f, 1.0f, pan);
+}
+
 int WorkshopProcessor::getNumSlots (int chain) const
 {
     const juce::ScopedLock sl (lock);
@@ -475,6 +565,20 @@ namespace
             if (f.existsAsFile()) return f;
         return {};
     }
+}
+
+juce::File WorkshopProcessor::findPackInstallerExe()
+{
+   #if JUCE_WINDOWS
+    const juce::String exeName ("TheWorkshopPackInstaller.exe");
+    juce::Array<juce::File> candidates;
+    candidates.add (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (exeName));
+    candidates.add (juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("The Workshop").getChildFile (exeName));
+    candidates.add (juce::File::getSpecialLocation (juce::File::currentApplicationFile).getSiblingFile (exeName));
+    for (auto& f : candidates)
+        if (f.existsAsFile()) return f;
+   #endif
+    return {};                                    // self-extracting installers are made on Windows only
 }
 
 void WorkshopProcessor::addToBlacklist (const juce::String& path)
@@ -586,6 +690,8 @@ std::unique_ptr<juce::XmlElement> WorkshopProcessor::buildStateXml (bool forRigF
             e->setAttribute ("chain", c);
             e->setAttribute ("type", s->isVst3 ? "vst3" : effectInfo (s->type).id);
             e->setAttribute ("bypass", s->bypass.load() ? 1 : 0);
+            e->setAttribute ("side", s->side.load());
+            e->setAttribute ("pan", (double) s->pan.load());
             juce::MemoryBlock mb;
             s->proc->getStateInformation (mb);
             e->setAttribute ("state", mb.toBase64Encoding());
@@ -668,6 +774,8 @@ void WorkshopProcessor::handleAsyncUpdate()
             if (s == nullptr) continue;
             restoreAsset (*s, *e, *xml);
         }
+        s->side = juce::jlimit (0, wsroute::kNumSides - 1, e->getIntAttribute ("side", wsroute::stereo));
+        s->pan  = juce::jlimit (-1.0f, 1.0f, (float) e->getDoubleAttribute ("pan", 0.0));
         fresh[chain].push_back (std::move (s));
     }
 

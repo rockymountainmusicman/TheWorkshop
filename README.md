@@ -31,6 +31,30 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 * **Gate** is an input noise gate (threshold, hold, release) placed after the input select and before the chain. The light
   is green while the gate is open. **Bypass all** skips the chain but leaves input select and the gate working.
 
+## Side and Pan (left / right captures)
+Every slot - built-in effect, NAM Input, The Sculptor's IRs, or a hosted VST3 - has **Side** and **Pan** controls above its window.
+* **Stereo** (the default): the slot runs on both sides as before. **Pan** works as a balance control; centred, the audio is untouched.
+* **Left only** / **Right only**: the slot hears and writes only that side. The other side passes by, delayed by the slot's latency
+  so both sides stay in time. For gear captured as separate left and right files (a reverb, a stereo amp rig, a cab pair), load the
+  L capture in a slot set to **Left only** and the R capture in the next slot set to **Right only**.
+* **Mono to pan**: both sides are summed to mono, run through the slot, and placed with **Pan** (constant power: centre is unity on
+  both sides, a hard pan is +3 dB on one side so the loudness stays the same).
+
+The chain list shows **L**, **R** or **M** and the pan (for example *M R30*) next to each slot. Side and Pan are saved with rigs and sessions.
+
+## Packs (sharing rigs with other people)
+**Packs / Export pack** bundles rigs for other users: tick the rigs, give the pack a name, an author and notes, and choose where to save
+it (the default is *Documents / The Workshop / Exports*). The Workshop writes:
+* `<pack>.zip`: the rigs, their IRs and NAM models, and the pack details. Works on every system.
+* `<pack> Setup.exe` (Windows): a self-extracting installer that shows the name, author, notes and rigs, then installs them.
+
+Plugin files (VST3s in *Common Files*) are never included; mention any VST3 a rig needs in the notes. The installer is unsigned, so
+Windows SmartScreen will warn the person running it. **Packs / Import pack** installs a `.zip` or an installer `.exe` from inside The Workshop.
+
+Installing puts the rigs in *Documents / The Workshop / <pack name>* (they show up as a sub-menu under **Rigs**) and the IRs and models
+in the library. A different file with the same name is never overwritten: the pack's copy is stored beside it as *name (2)*, and the
+rig loads the copy it was saved with.
+
 ## Rigs folder
 The program creates **Documents / The Workshop** the first time it runs. **Save rig** and **Load rig** start there,
 **Rigs** lists every `.wrig` in that folder for one-click loading, and **Folder** opens it in Explorer.
@@ -77,8 +101,9 @@ files inside the `.wrig`, so a rig moved to another computer brings its IRs and 
 
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
-a test that checks all fifteen effects' DSP code compiles together and runs each effect's own DSP tests. The Windows run also produces
-`TheWorkshop-installer` (unsigned; SmartScreen will warn).
+a test that checks all fifteen effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
+The Windows run also produces `TheWorkshop-installer` (unsigned; SmartScreen will warn), which installs `TheWorkshopPackInstaller.exe`
+next to the app for **Export pack**.
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release

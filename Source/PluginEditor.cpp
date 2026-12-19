@@ -1,10 +1,22 @@
 #include "PluginEditor.h"
 #include "WindowTweaks.h"
+#include "PackDialog.h"
 
 namespace
 {
     const juce::Colour accent { 0xfff0a030 };
     const juce::Colour panelFill { 0x10ffffff };
+
+    // "L", "R", "M R30", "L20"... for the chain list (empty for a centred stereo slot)
+    juce::String slotTag (const WorkshopProcessor::Slot& s)
+    {
+        const int side = s.side.load();
+        juce::String t (wsroute::sideTag (side));
+        const int p = juce::roundToInt (s.pan.load() * 100.0f);
+        if (wsroute::usesPan (side) && p != 0)
+            t << (t.isEmpty() ? "" : " ") << (p < 0 ? "L" : "R") << std::abs (p);
+        return t;
+    }
 }
 
 //==============================================================================
@@ -34,7 +46,14 @@ void SlotRow::paint (juce::Graphics& g)
     g.drawText (juce::String (number), 8, 0, 20, getHeight(), juce::Justification::centredLeft);
     g.setColour (power.getToggleState() ? juce::Colours::white : juce::Colours::grey);
     g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    g.drawText (name, 28, 0, getWidth() - 28 - 4 * 34 - 8 - (plugin ? 34 : 0), getHeight(), juce::Justification::centredLeft);
+    const int tagW = tag.isNotEmpty() ? 44 : 0;
+    g.drawText (name, 28, 0, getWidth() - 28 - 4 * 34 - 8 - (plugin ? 34 : 0) - tagW, getHeight(), juce::Justification::centredLeft);
+    if (tag.isNotEmpty())
+    {
+        g.setColour (accent);
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.drawText (tag, getWidth() - 4 * 34 - 8 - (plugin ? 34 : 0) - tagW, 0, tagW - 4, getHeight(), juce::Justification::centredRight);
+    }
     if (plugin)
     {
         g.setColour (juce::Colour (0xff5aa9e6));
@@ -101,7 +120,54 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     viewport.setScrollBarsShown (true, false);
     content.addAndMakeVisible (viewport);
 
-    for (auto* b : { &addBtn, &saveBtn, &loadBtn, &rigsBtn, &folderBtn }) content.addAndMakeVisible (*b);
+    for (auto* b : { &addBtn, &saveBtn, &loadBtn, &rigsBtn, &folderBtn, &packsBtn }) content.addAndMakeVisible (*b);
+    packsBtn.setTooltip ("Export rigs with their IRs and NAM models as a pack (zip and Windows installer), or import a pack");
+    packsBtn.onClick = [this] { showPacksMenu(); };
+
+    // side and pan of the selected slot (for left / right captures, and for placing mono effects in the stereo field)
+    for (auto* l : { &sideLabel, &panLabel })
+    {
+        l->setColour (juce::Label::textColourId, juce::Colours::lightgrey);
+        l->setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        l->setJustificationType (juce::Justification::centredRight);
+        content.addChildComponent (*l);
+    }
+    sideLabel.setText ("SIDE", juce::dontSendNotification);
+    panLabel.setText ("PAN", juce::dontSendNotification);
+    for (int i = 0; i < wsroute::kNumSides; ++i) sideBox.addItem (wsroute::sideName (i), i + 1);
+    sideBox.setTooltip ("Stereo: both sides (Pan is a balance).  Left only / Right only: the slot works on that side only and the other "
+                        "side passes by in time - load the L capture of a pair in a Left only slot and the R capture in a Right only slot.  "
+                        "Mono to pan: both sides summed to mono, then placed with Pan.");
+    sideBox.onChange = [this]
+    {
+        processor.setSlotSide (chain(), processor.selectedSlot, sideBox.getSelectedId() - 1);
+        syncSideControls();
+        updateRowTag (processor.selectedSlot);
+    };
+    content.addChildComponent (sideBox);
+    panSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    panSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
+    panSlider.setRange (-100.0, 100.0, 1.0);
+    panSlider.setDoubleClickReturnValue (true, 0.0);
+    panSlider.textFromValueFunction = [] (double v)
+    {
+        const int p = juce::roundToInt (v);
+        return p == 0 ? juce::String ("C") : (p < 0 ? "L" : "R") + juce::String (std::abs (p));
+    };
+    panSlider.valueFromTextFunction = [] (const juce::String& t)
+    {
+        const auto s = t.trim().toUpperCase();
+        if (s.isEmpty() || s == "C") return 0.0;
+        const double v = std::abs (s.retainCharacters ("0123456789.").getDoubleValue());
+        return s.startsWithChar ('L') || s.startsWithChar ('-') ? -v : v;
+    };
+    panSlider.setTooltip ("Pan (double-click for centre). In Stereo it is a balance control; in Mono to pan it places the slot's output.");
+    panSlider.onValueChange = [this]
+    {
+        processor.setSlotPan (chain(), processor.selectedSlot, (float) (panSlider.getValue() / 100.0));
+        updateRowTag (processor.selectedSlot);
+    };
+    content.addChildComponent (panSlider);
     if (juce::JUCEApplicationBase::isStandaloneApp()) content.addAndMakeVisible (fullBtn);
     fullBtn.setTooltip ("Fill the whole screen (the same as the maximise button in the title bar)");
     fullBtn.onClick = [this] { toggleMaximised (*this); };
@@ -226,7 +292,23 @@ void WorkshopEditor::showRigsMenu()
     juce::PopupMenu m;
     const auto rigs = processor.listRigs();
     if (rigs.isEmpty()) m.addItem (1000, "(no rigs saved yet - use Save rig)", false);
-    for (int i = 0; i < rigs.size() && i < 500; ++i) m.addItem (i + 1, rigs[i].getFileNameWithoutExtension());
+
+    // rigs in the folder itself first, then one sub-menu per folder (installed packs live in their own folder)
+    const auto root = WorkshopProcessor::getRigFolder();
+    juce::StringArray folderNames;
+    std::vector<juce::PopupMenu> folderMenus;
+    bool anyTop = false;
+    for (int i = 0; i < rigs.size() && i < 500; ++i)
+    {
+        const auto parent = rigs[i].getParentDirectory();
+        if (parent == root) { m.addItem (i + 1, rigs[i].getFileNameWithoutExtension()); anyTop = true; continue; }
+        const auto folder = parent.getRelativePathFrom (root).replaceCharacter ('\\', '/');
+        int idx = folderNames.indexOf (folder);
+        if (idx < 0) { folderNames.add (folder); folderMenus.emplace_back(); idx = folderNames.size() - 1; }
+        folderMenus[(size_t) idx].addItem (i + 1, rigs[i].getFileNameWithoutExtension());
+    }
+    if (anyTop && ! folderNames.isEmpty()) m.addSeparator();
+    for (int f = 0; f < folderNames.size(); ++f) m.addSubMenu (folderNames[f], folderMenus[(size_t) f]);
 
     juce::Component::SafePointer<WorkshopEditor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&rigsBtn),
@@ -235,6 +317,99 @@ void WorkshopEditor::showRigsMenu()
                          if (safe == nullptr || result <= 0 || result > rigs.size()) return;
                          safe->processor.loadRigFile (rigs[result - 1]);
                      });
+}
+
+void WorkshopEditor::showPacksMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (1, "Export pack...  (rigs with their IRs and NAM models, as .zip + Windows installer)");
+    m.addItem (2, "Import pack...  (.zip, or a pack installer .exe)");
+    juce::Component::SafePointer<WorkshopEditor> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&packsBtn),
+                     [safe] (int r)
+                     {
+                         if (safe == nullptr) return;
+                         if (r == 1) safe->exportPack();
+                         if (r == 2) safe->importPack();
+                     });
+}
+
+void WorkshopEditor::exportPack()
+{
+    auto* dlg = new WsPackExportDialog (processor.listRigs(), WorkshopProcessor::getRigFolder(),
+        [] (const wspack::Info& info, const juce::Array<juce::File>& rigs, const juce::File& zipFile) -> juce::String
+        {
+            juce::String err;
+            if (! wspack::writeZip (rigs, WorkshopProcessor::getRigFolder(), info, zipFile, err))
+                return "Export failed: " + err;
+
+            juce::String msg = "Saved " + zipFile.getFileName();
+            const auto installer = WorkshopProcessor::findPackInstallerExe();
+            if (installer.existsAsFile())
+            {
+                const auto exe = zipFile.getSiblingFile (zipFile.getFileNameWithoutExtension() + " Setup.exe");
+                if (wspack::writeInstaller (installer, zipFile, exe, err)) msg << " and " << exe.getFileName();
+                else msg << ". The installer was not made: " << err;
+            }
+            else
+            {
+               #if JUCE_WINDOWS
+                msg << ". The installer (.exe) was not made: TheWorkshopPackInstaller.exe was not found next to the program.";
+               #else
+                msg << ". Installers (.exe) are made on Windows; on this computer the pack is a .zip, imported with Packs / Import pack.";
+               #endif
+            }
+            zipFile.revealToUser();
+            return msg + ".";
+        });
+
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (dlg);
+    o.dialogTitle = "Export a pack";
+    o.dialogBackgroundColour = juce::Colour (0xff1c1f26);
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.launchAsync();
+}
+
+void WorkshopEditor::importPack()
+{
+    auto start = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads");
+    if (! start.isDirectory()) start = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    chooser = std::make_unique<juce::FileChooser> ("Import a pack", start, "*.zip;*.exe");
+    juce::Component::SafePointer<WorkshopEditor> safe (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [safe] (const juce::FileChooser& fc)
+                          {
+                              if (safe == nullptr) return;
+                              const auto f = fc.getResult();
+                              if (f == juce::File()) return;
+
+                              std::shared_ptr<juce::ZipFile> zip (wspack::openPack (f).release());
+                              wspack::Info info;
+                              if (zip == nullptr || ! wspack::readInfo (*zip, info))
+                              {
+                                  safe->processor.setStatus (f.getFileName() + " is not a Workshop pack");
+                                  return;
+                              }
+
+                              juce::String text;
+                              text << (info.name.isNotEmpty() ? info.name : f.getFileNameWithoutExtension());
+                              if (info.author.isNotEmpty()) text << "  by " << info.author;
+                              text << "\n\n" << info.rigs.size() << " rigs, " << info.irs.size() << " IRs, " << info.nams.size() << " NAM models.";
+                              if (info.notes.trim().isNotEmpty()) text << "\n\n" << info.notes.trim().substring (0, 600);
+                              text << "\n\nThe rigs go in Documents / The Workshop / " << wspack::folderNameFor (info.name)
+                                   << ", the IRs and models in the library.";
+
+                              juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Import pack", text, "Install", "Cancel", safe.getComponent(),
+                                  juce::ModalCallbackFunction::create ([safe, zip, info] (int result)
+                                  {
+                                      if (result == 0 || safe == nullptr) return;
+                                      const auto r = wspack::install (*zip, info);
+                                      safe->processor.setStatus (r.summary().replaceCharacter ('\n', ' '));
+                                  }));
+                          });
 }
 
 juce::AffineTransform WorkshopEditor::contentTransform() const
@@ -268,6 +443,7 @@ void WorkshopEditor::syncFromProcessor()
 
     rebuildRows();
     showEmbedded();
+    syncSideControls();
     updateStatus();
     repaint();
 }
@@ -302,6 +478,7 @@ void WorkshopEditor::rebuildRows()
         auto* slot = processor.getSlot (c, i);
         if (slot == nullptr) continue;
         auto row = std::make_unique<SlotRow> (i + 1, slot->name(), i == processor.selectedSlot, slot->bypass.load(), slot->isVst3);
+        row->setTag (slotTag (*slot));
 
         row->onSelect = [this, i] { selectSlot (i); };
         row->onBypass = [this, i] (bool b) { processor.setSlotBypass (chain(), i, b); };
@@ -341,7 +518,32 @@ void WorkshopEditor::selectSlot (int index)
     processor.selectedSlot = index;
     for (size_t i = 0; i < rows.size(); ++i) rows[i]->setSelected ((int) i == index);
     showEmbedded();
+    syncSideControls();
     repaint();
+}
+
+void WorkshopEditor::syncSideControls()
+{
+    auto* slot = processor.getSlot (chain(), processor.selectedSlot);
+    const bool show = slot != nullptr;
+    for (juce::Component* comp : { (juce::Component*) &sideLabel, (juce::Component*) &panLabel, (juce::Component*) &sideBox, (juce::Component*) &panSlider })
+        comp->setVisible (show);
+    if (! show) return;
+
+    const int side = slot->side.load();
+    sideBox.setSelectedId (side + 1, juce::dontSendNotification);
+    panSlider.setValue (juce::roundToInt (slot->pan.load() * 100.0f), juce::dontSendNotification);
+    const bool panOn = wsroute::usesPan (side);
+    panSlider.setEnabled (panOn);
+    panLabel.setEnabled (panOn);
+    panSlider.setAlpha (panOn ? 1.0f : 0.4f);
+}
+
+void WorkshopEditor::updateRowTag (int index)
+{
+    if (auto* slot = processor.getSlot (chain(), index))
+        if (juce::isPositiveAndBelow (index, (int) rows.size()))
+            rows[(size_t) index]->setTag (slotTag (*slot));
 }
 
 void WorkshopEditor::closePluginWindows()
@@ -576,6 +778,7 @@ void WorkshopEditor::layout()
     bypassAll.setBounds (header.removeFromRight (110).withSizeKeepingCentre (110, 28)); header.removeFromRight (8);
     if (juce::JUCEApplicationBase::isStandaloneApp())
     { fullBtn.setBounds (header.removeFromRight (90).withSizeKeepingCentre (90, 28)); header.removeFromRight (14); }
+    packsBtn.setBounds (header.removeFromRight (70).withSizeKeepingCentre (70, 28));     header.removeFromRight (6);
     folderBtn.setBounds (header.removeFromRight (70).withSizeKeepingCentre (70, 28));    header.removeFromRight (6);
     rigsBtn.setBounds (header.removeFromRight (70).withSizeKeepingCentre (70, 28));      header.removeFromRight (6);
     loadBtn.setBounds (header.removeFromRight (84).withSizeKeepingCentre (84, 28));      header.removeFromRight (6);
@@ -629,7 +832,17 @@ void WorkshopEditor::layout()
         rows[i]->setBounds (0, (int) i * (rowH + 4), w, rowH);
 
     auto rp = rightPanel.reduced (10);
-    captionArea = rp.removeFromTop (24);
+    captionArea = rp.removeFromTop (30);
+    {
+        auto r = captionArea;
+        panSlider.setBounds (r.removeFromRight (230).withSizeKeepingCentre (230, 24));
+        panLabel.setBounds (r.removeFromRight (40));
+        r.removeFromRight (14);
+        sideBox.setBounds (r.removeFromRight (140).withSizeKeepingCentre (140, 24));
+        sideLabel.setBounds (r.removeFromRight (44));
+        captionArea = r;
+    }
+    rp.removeFromTop (4);
     effectArea = rp;
     layoutEmbedded();
 }

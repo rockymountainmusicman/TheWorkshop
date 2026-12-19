@@ -64,6 +64,9 @@ target_sources(TheWorkshop PRIVATE
     Source/AssetUser.h
     Source/Vst3Picker.h
     Source/dsp/InputGate.h
+    Source/dsp/SlotRouting.h
+    Source/pack/PackFormat.h
+    Source/PackDialog.h
     Source/effects/nam/PluginProcessor.cpp
     Source/effects/nam/PluginEditor.cpp
     Source/effects/tuner/PluginProcessor.cpp
@@ -128,11 +131,27 @@ target_link_libraries(TheWorkshopScanner PRIVATE
     juce::juce_audio_processors
     PUBLIC juce::juce_recommended_config_flags)
 
-# keep the helper next to the standalone app, where the app looks for it first
+# Pack installer: Export pack makes "<pack> Setup.exe" by copying this program and adding the pack to its end.
+juce_add_gui_app(TheWorkshopPackInstaller PRODUCT_NAME "TheWorkshopPackInstaller" COMPANY_NAME "uFx" ${WS_ICON_ARGS})
+target_sources(TheWorkshopPackInstaller PRIVATE PackInstaller/PackInstaller.cpp Source/pack/PackFormat.h)
+target_include_directories(TheWorkshopPackInstaller PRIVATE Source)
+target_compile_definitions(TheWorkshopPackInstaller PRIVATE
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0
+    JUCE_APPLICATION_NAME_STRING="TheWorkshopPackInstaller"
+    JUCE_APPLICATION_VERSION_STRING="1.0")
+target_link_libraries(TheWorkshopPackInstaller PRIVATE
+    juce::juce_gui_basics
+    PUBLIC juce::juce_recommended_config_flags)
+
+# keep the helpers next to the standalone app, where the app looks for them first
 if(TARGET TheWorkshop_Standalone)
-    add_dependencies(TheWorkshop_Standalone TheWorkshopScanner)
+    add_dependencies(TheWorkshop_Standalone TheWorkshopScanner TheWorkshopPackInstaller)
     add_custom_command(TARGET TheWorkshop_Standalone POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:TheWorkshopScanner> $<TARGET_FILE_DIR:TheWorkshop_Standalone>)
+    if(WIN32)
+        add_custom_command(TARGET TheWorkshop_Standalone POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:TheWorkshopPackInstaller> $<TARGET_FILE_DIR:TheWorkshop_Standalone>)
+    endif()
 endif()
 
 # Optional ASIO driver support (Windows). Steinberg's ASIO SDK is not bundled: download it from Steinberg,
@@ -189,6 +208,10 @@ add_test(NAME WorkshopDspCoexistTest COMMAND WorkshopDspCoexistTest)
 add_executable(WorkshopNewDspTest tests/NewDspTest.cpp)
 target_include_directories(WorkshopNewDspTest PRIVATE Source Source/effects)
 add_test(NAME WorkshopNewDspTest COMMAND WorkshopNewDspTest)
+
+add_executable(WorkshopRoutingTest tests/RoutingTest.cpp)
+target_include_directories(WorkshopRoutingTest PRIVATE Source)
+add_test(NAME WorkshopRoutingTest COMMAND WorkshopRoutingTest)
 
 # the DSP tests that came with TheBulbs, TheWyde and TheMitch
 foreach(fx Bulbs Wyde Mitch)
