@@ -16,6 +16,7 @@
 #include "effects/wyde/PluginProcessor.h"
 #include "effects/mitch/PluginProcessor.h"
 #include "effects/g7/PluginProcessor.h"
+#include "effects/the80s/PluginProcessor.h"
 
 namespace
 {
@@ -36,6 +37,7 @@ namespace
         { "wyde",       "TheWyde",        "Mid/side stereo widener that stays mono safe" },
         { "mitch",      "TheMitch",       "Micro pitch-shift doubler" },
         { "g7",         "TheG7",          "7-band graphic EQ, vintage guitar layout (100 Hz - 6.4 kHz, +/-15)" },
+        { "the80s",     "The80s",         "1986-style multi-effect: 30 programs of reverb, delay, modulation, pitch, freeze and more" },
     };
 }
 
@@ -68,6 +70,7 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::Wyde:       return std::make_unique<TheWydeProcessor>();
         case EffectType::Mitch:      return std::make_unique<TheMitchProcessor>();
         case EffectType::G7:         return std::make_unique<TheG7Processor>();
+        case EffectType::The80s:     return std::make_unique<The80sProcessor>();
     }
     return nullptr;
 }

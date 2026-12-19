@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with a chain of sixteen effects, each with its own controls and window. Standalone app and VST3 (stereo out;
+One program with a chain of seventeen effects, each with its own controls and window. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
 This is an independent design. It is not affiliated with or endorsed by any hardware or software maker.
@@ -24,6 +24,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | TheWyde | Mid/side stereo widener that only touches the side signal, so the mono sum never changes |
 | TheMitch | Micro pitch-shift doubler: left voice up, right voice down, with short delays, width, mix and tone |
 | TheG7 | 7-band graphic EQ modelled on a vintage guitar pedal layout: 100 Hz to 6.4 kHz and Level, +/-15, with a live curve |
+| The80s | 1986-style digital multi-effect: 30 programs (reverbs, early reflections, delays, flange, chorus, phasing, symphonic, gates, compressor, pitch change, freeze, pans, delay vibrato, parametric EQ), memories, and the 31.25 kHz / 16-bit converter sound |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to
@@ -41,6 +42,13 @@ slider is a broad, shelf-like top band. Level is +/-15 dB.
 The circuit lifts the treble by up to 20 dB before the EQ and cuts it again afterwards (to keep hiss down), so bright, boosted settings
 reach the op-amps' limits early, as on the pedal: the CHECK light turns into CLIP when they do. 0 dBFS is taken as 1 V at the pedal's
 input. The curve above the sliders shows the response; it runs at 2x oversampling. 10 presets.
+
+## The80s
+A 1986-style digital multi-effect with the front panel of a rack unit (2 x 16 character display, PARAMETER, -/+, DATA knob, BALANCE,
+UTILITY, MEMORY -/+, RECALL, STORE, TRIGGER, BYPASS) and every parameter also on sliders below it. 30 programs following a classic
+unit's published preset list, memories 31-90 for your own (shared by every copy of The80s), and the **Vintage converters** switch
+(31.25 kHz, 16-bit, 12 kHz filters). The effect input is mono (both sides summed); the direct signal is mixed in by Balance. In The
+Workshop the TRIGGER key plays the freeze and fires the gates; MIDI notes work in the separate The80s plugin.
 
 ## Side and Pan (left / right captures)
 Every slot - built-in effect, NAM Input, The Sculptor's IRs, or a hosted VST3 - has **Side** and **Pan** controls above its window.
@@ -112,7 +120,7 @@ files inside the `.wrig`, so a rig moved to another computer brings its IRs and 
 
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
-a test that checks all sixteen effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
+a test that checks all seventeen effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
 The Windows run also produces `TheWorkshop-installer` (unsigned; SmartScreen will warn), which installs `TheWorkshopPackInstaller.exe`
 next to the app for **Export pack**.
 
@@ -123,7 +131,7 @@ next to the app for **Export pack**.
 NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build time like JUCE.
 
 ## Layout
-`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the sixteen effects.
+`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the seventeen effects.
 `Source/effects/<name>/` holds each effect exactly as it ships as a separate plugin (processor, editor, DSP).
 To add another effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
 two .cpp files in CMakeLists.txt. Remove the effect's own `createPluginFilter()` from its PluginProcessor.cpp.

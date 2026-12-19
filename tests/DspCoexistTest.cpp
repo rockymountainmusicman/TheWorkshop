@@ -11,6 +11,7 @@
 #include "wyde/dsp/WydeDsp.h"
 #include "mitch/dsp/MitchDsp.h"
 #include "g7/dsp/G7Dsp.h"
+#include "the80s/dsp/E80Vintage.h"
 #include <cstdio>
 
 int main()
