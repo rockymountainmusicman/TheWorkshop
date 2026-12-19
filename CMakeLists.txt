@@ -112,7 +112,10 @@ target_sources(TheWorkshop PRIVATE
     Source/effects/the80s/dsp/E80Vintage.h
     Source/effects/thedarkone/PluginProcessor.cpp
     Source/effects/thedarkone/PluginEditor.cpp
-    Source/effects/thedarkone/dsp/DarkDsp.h)
+    Source/effects/thedarkone/dsp/DarkDsp.h
+    Source/effects/thepacer/PluginProcessor.cpp
+    Source/effects/thepacer/PluginEditor.cpp
+    Source/effects/thepacer/dsp/PacerDsp.h)
 
 target_compile_definitions(TheWorkshop PUBLIC
     JUCE_WEB_BROWSER=0
@@ -225,7 +228,7 @@ target_include_directories(WorkshopRoutingTest PRIVATE Source)
 add_test(NAME WorkshopRoutingTest COMMAND WorkshopRoutingTest)
 
 # the DSP tests that came with TheBulbs, TheWyde and TheMitch, TheG7's circuit test and The80s' program test
-foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne)
+foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer)
     string(TOLOWER ${fx} fxdir)
     add_executable(Workshop${fx}DspTest tests/${fx}DspTest.cpp)
     target_include_directories(Workshop${fx}DspTest PRIVATE Source/effects/${fxdir}/dsp)

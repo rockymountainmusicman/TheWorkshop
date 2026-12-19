@@ -18,6 +18,7 @@
 #include "effects/g7/PluginProcessor.h"
 #include "effects/the80s/PluginProcessor.h"
 #include "effects/thedarkone/PluginProcessor.h"
+#include "effects/thepacer/PluginProcessor.h"
 
 namespace
 {
@@ -40,6 +41,7 @@ namespace
         { "g7",         "TheG7",          "7-band graphic EQ, vintage guitar layout (100 Hz - 6.4 kHz, +/-15)" },
         { "the80s",     "The80s",         "1986-style multi-effect: 30 programs of reverb, delay, modulation, pitch, freeze and more" },
         { "darkone",    "TheDarkOne",     "Optical + discrete mastering compressor with Nickel / Iron / Steel transformers" },
+        { "pacer",      "ThePacer",       "Seven panning machines: rotation table, space desk, quad joystick, pedal, opto, VCA, triggered" },
     };
 }
 
@@ -74,6 +76,7 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::G7:         return std::make_unique<TheG7Processor>();
         case EffectType::The80s:     return std::make_unique<The80sProcessor>();
         case EffectType::DarkOne:    return std::make_unique<TheDarkOneProcessor>();
+        case EffectType::Pacer:      return std::make_unique<ThePacerProcessor>();
     }
     return nullptr;
 }
