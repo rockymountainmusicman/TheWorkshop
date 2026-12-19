@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "AssetUser.h"
 #include "PluginEditor.h"
 
 juce::AudioProcessorValueTreeState::ParameterLayout WorkshopProcessor::createLayout()
@@ -130,14 +131,14 @@ void WorkshopProcessor::runChains (juce::AudioBuffer<float>& b)
     if (! tl.isLocked()) return;                  // the chain is being edited: pass the audio through for this block
 
     const bool busOn = apvts.getRawParameterValue ("buson")->load() > 0.5f;
-    auto* playHead = getPlayHead();
+    auto* host = getPlayHead();
     for (int c = 0; c < kNumChains; ++c)
     {
         if (c == 1 && ! busOn) break;
         for (auto& s : slots[c])
         {
             if (s->bypass.load()) continue;
-            s->proc->setPlayHead (playHead);      // the tremolo's tempo sync (and hosted plugins) need the host's tempo
+            s->proc->setPlayHead (host);      // the tremolo's tempo sync (and hosted plugins) need the host's tempo
             processSlot (*s, b);
         }
     }
