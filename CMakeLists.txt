@@ -101,7 +101,10 @@ target_sources(TheWorkshop PRIVATE
     Source/effects/wyde/dsp/WydeDsp.h
     Source/effects/mitch/PluginProcessor.cpp
     Source/effects/mitch/PluginEditor.cpp
-    Source/effects/mitch/dsp/MitchDsp.h)
+    Source/effects/mitch/dsp/MitchDsp.h
+    Source/effects/g7/PluginProcessor.cpp
+    Source/effects/g7/PluginEditor.cpp
+    Source/effects/g7/dsp/G7Dsp.h)
 
 target_compile_definitions(TheWorkshop PUBLIC
     JUCE_WEB_BROWSER=0
@@ -213,8 +216,8 @@ add_executable(WorkshopRoutingTest tests/RoutingTest.cpp)
 target_include_directories(WorkshopRoutingTest PRIVATE Source)
 add_test(NAME WorkshopRoutingTest COMMAND WorkshopRoutingTest)
 
-# the DSP tests that came with TheBulbs, TheWyde and TheMitch
-foreach(fx Bulbs Wyde Mitch)
+# the DSP tests that came with TheBulbs, TheWyde and TheMitch, and TheG7's circuit test
+foreach(fx Bulbs Wyde Mitch G7)
     string(TOLOWER ${fx} fxdir)
     add_executable(Workshop${fx}DspTest tests/${fx}DspTest.cpp)
     target_include_directories(Workshop${fx}DspTest PRIVATE Source/effects/${fxdir}/dsp)

@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with a chain of fifteen effects, each with its own controls and window. Standalone app and VST3 (stereo out;
+One program with a chain of sixteen effects, each with its own controls and window. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
 This is an independent design. It is not affiliated with or endorsed by any hardware or software maker.
@@ -23,6 +23,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | TheBulbs | Tube saturator: six tube voicings, triode or pentode wiring, bias, drive, mix and high/low-pass, 4x oversampled |
 | TheWyde | Mid/side stereo widener that only touches the side signal, so the mono sum never changes |
 | TheMitch | Micro pitch-shift doubler: left voice up, right voice down, with short delays, width, mix and tone |
+| TheG7 | 7-band graphic EQ modelled on a vintage guitar pedal layout: 100 Hz to 6.4 kHz and Level, +/-15, with a live curve |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to
@@ -30,6 +31,16 @@ This is an independent design. It is not affiliated with or endorsed by any hard
   under Options / Audio settings.
 * **Gate** is an input noise gate (threshold, hold, release) placed after the input select and before the chain. The light
   is green while the gate is open. **Bypass all** skips the chain but leaves input select and the gate working.
+
+## TheG7
+A circuit model of a vintage 7-band guitar graphic EQ, built from its schematic: an independent model, not affiliated with or endorsed
+by the maker of the original pedal. The sliders are linear 10 kB pots marked +15 / 0 / -15 as on the panel. The model solves the actual
+circuit, so bands interact as they do on the pedal and real ranges differ a little from band to band (about +/-14 to +/-16 dB). The 6.4k
+slider is a broad, shelf-like top band. Level is +/-15 dB.
+
+The circuit lifts the treble by up to 20 dB before the EQ and cuts it again afterwards (to keep hiss down), so bright, boosted settings
+reach the op-amps' limits early, as on the pedal: the CHECK light turns into CLIP when they do. 0 dBFS is taken as 1 V at the pedal's
+input. The curve above the sliders shows the response; it runs at 2x oversampling. 10 presets.
 
 ## Side and Pan (left / right captures)
 Every slot - built-in effect, NAM Input, The Sculptor's IRs, or a hosted VST3 - has **Side** and **Pan** controls above its window.
@@ -101,7 +112,7 @@ files inside the `.wrig`, so a rig moved to another computer brings its IRs and 
 
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
-a test that checks all fifteen effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
+a test that checks all sixteen effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
 The Windows run also produces `TheWorkshop-installer` (unsigned; SmartScreen will warn), which installs `TheWorkshopPackInstaller.exe`
 next to the app for **Export pack**.
 
@@ -112,7 +123,7 @@ next to the app for **Export pack**.
 NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build time like JUCE.
 
 ## Layout
-`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the fifteen effects.
+`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the sixteen effects.
 `Source/effects/<name>/` holds each effect exactly as it ships as a separate plugin (processor, editor, DSP).
 To add another effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
 two .cpp files in CMakeLists.txt. Remove the effect's own `createPluginFilter()` from its PluginProcessor.cpp.

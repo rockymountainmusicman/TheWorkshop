@@ -10,6 +10,7 @@
 #include "bulbs/dsp/BulbsDsp.h"
 #include "wyde/dsp/WydeDsp.h"
 #include "mitch/dsp/MitchDsp.h"
+#include "g7/dsp/G7Dsp.h"
 #include <cstdio>
 
 int main()

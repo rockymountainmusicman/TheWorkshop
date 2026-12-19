@@ -15,6 +15,7 @@
 #include "effects/bulbs/PluginProcessor.h"
 #include "effects/wyde/PluginProcessor.h"
 #include "effects/mitch/PluginProcessor.h"
+#include "effects/g7/PluginProcessor.h"
 
 namespace
 {
@@ -34,6 +35,7 @@ namespace
         { "bulbs",      "TheBulbs",       "Tube saturator with six tube voicings, triode or pentode" },
         { "wyde",       "TheWyde",        "Mid/side stereo widener that stays mono safe" },
         { "mitch",      "TheMitch",       "Micro pitch-shift doubler" },
+        { "g7",         "TheG7",          "7-band graphic EQ, vintage guitar layout (100 Hz - 6.4 kHz, +/-15)" },
     };
 }
 
@@ -65,6 +67,7 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::Bulbs:      return std::make_unique<TheBulbsProcessor>();
         case EffectType::Wyde:       return std::make_unique<TheWydeProcessor>();
         case EffectType::Mitch:      return std::make_unique<TheMitchProcessor>();
+        case EffectType::G7:         return std::make_unique<TheG7Processor>();
     }
     return nullptr;
 }
