@@ -45,7 +45,7 @@ void TheG7Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
     oversampling = std::make_unique<juce::dsp::Oversampling<float>> (
         2, oversampleLog2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
     oversampling->initProcessing ((size_t) maxBlock);
-    setLatencySamples ((int) std::ceil (oversampling->getLatencySamples()));
+    setLatencySamples ((int) std::ceil (oversampling->getLatencyInSamples()));
 
     current = readPositions();
     eq.prepare (sampleRate * (1 << oversampleLog2));
