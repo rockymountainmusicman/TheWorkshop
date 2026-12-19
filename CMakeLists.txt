@@ -14,6 +14,12 @@ FetchContent_Declare(
     GIT_SHALLOW ON)
 FetchContent_MakeAvailable(JUCE)
 
+# Optional app icon: a square PNG named icon.png next to this file is used for the standalone app.
+set(WS_ICON_ARGS "")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
+    set(WS_ICON_ARGS ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
+endif()
+
 juce_add_plugin(TheWorkshop
     COMPANY_NAME "TheWorkshop Audio"
     PLUGIN_MANUFACTURER_CODE Wksa
@@ -24,7 +30,8 @@ juce_add_plugin(TheWorkshop
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
-    VST3_CATEGORIES Fx)
+    VST3_CATEGORIES Fx
+    ${WS_ICON_ARGS})
 
 target_sources(TheWorkshop PRIVATE
     Source/PluginProcessor.cpp
