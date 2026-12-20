@@ -183,6 +183,9 @@ private:
     // so the left and right channels (a few steps apart) agree; a jump far away (the host moved) starts afresh.
     int randomSlot (const std::array<int, numSlots>& order, int n, int64_t step)
     {
+        // steps already worked out (up to 60 back) are read from the history, so asking for them in any order is fine
+        if (cacheStep != INT64_MIN && cacheN == n && step <= cacheStep && step > cacheStep - 60 && history[(size_t) (step & 63)] >= 0)
+            return order[(size_t) std::min (history[(size_t) (step & 63)], n - 1)];
         if (cacheStep == INT64_MIN || step < cacheStep || step > cacheStep + 64 || cacheN != n)
         {
             cacheStep = step; cacheN = n;

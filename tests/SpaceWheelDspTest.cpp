@@ -2,6 +2,7 @@
 #include "WheelDsp.h"
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 static int fails = 0;
 #define CHECK(c) do { if (! (c)) { std::printf ("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
@@ -60,7 +61,19 @@ int main()
         }
         for (int c = 0; c < 5; ++c) CHECK (seen[c] > 40);
         // the next step it fades to is the one that then plays
-        for (int k = 0; k < 50; ++k) CHECK (p.blendAt (s, k + 0.9).to == p.blendAt (s, k + 1.1).from);
+        for (int k = 0; k < 50; ++k)
+        {
+            const int to = p.blendAt (s, k + 0.9).to;
+            CHECK (to == p.blendAt (s, k + 1.1).from);
+        }
+        // asked out of order (the right channel runs ahead of the left, or the compiler evaluates the right side first)
+        p.reset();
+        for (int k = 0; k < 50; ++k)
+        {
+            const int later = p.blendAt (s, k + 1.5).from;      // ask ahead first
+            const int now = p.blendAt (s, k + 0.5).to;          // then the step before it
+            CHECK (later == now);
+        }
     }
     // 5. sequence with step lengths and skipped (inactive) slots
     {
