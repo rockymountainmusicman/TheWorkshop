@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // 2 x 16 character backlit LCD, drawn as a dot-matrix-style display
 class E80Lcd : public juce::Component
@@ -98,6 +99,8 @@ private:
     int selected = 0, shownProgram = -1, pendingMemory = 1;
     juce::String flash;
     int flashTicks = 0;
+
+    std::unique_ptr<ufx::PresetBar> presets;   // your own presets (Save / Delete), next to the memories
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (The80sEditor)
 };

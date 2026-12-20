@@ -143,11 +143,17 @@ TheBulbsEditor::TheBulbsEditor (TheBulbsProcessor& p)
     modeLabel.setFont (juce::FontOptions (12.0f, juce::Font::bold));
     content.addAndMakeVisible (modeLabel);
 
-    for (int i = 0; i < processor.getNumPresets(); ++i)
-        presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); };
-    content.addAndMakeVisible (presetBox);
+    {
+
+        juce::StringArray factory;
+
+        for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+
+        presets = std::make_unique<ufx::PresetBar> (processor, "TheBulbs", factory, [this] (int i) { processor.applyPreset (i); });
+
+        content.addAndMakeVisible (*presets);
+
+    }
 
     addAndMakeVisible (content);
     setResizable (true, true);
@@ -199,7 +205,7 @@ void TheBulbsEditor::resized()
 
     auto r = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (24, 18);
     auto top = r.removeFromTop (34);
-    presetBox.setBounds (top.removeFromRight (220));
+    presets->setBounds (top.removeFromRight (440));
 
     r.removeFromTop (6);
     selector.setBounds (r.removeFromTop (190));

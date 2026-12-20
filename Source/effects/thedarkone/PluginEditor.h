@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // Needle meter showing gain reduction (0 .. -20 dB), with VU-like ballistics
 class DarkVu : public juce::Component
@@ -51,7 +52,8 @@ private:
     DarkVu optoVu { "OPTICAL" }, discVu { "DISCRETE" };
     Knob optoThr, optoGain, discThr, ratio, attack, recover, discGain, input, mix, output;
     juce::ToggleButton optoOn { "IN" }, discOn { "IN" }, bypass { "BYPASS" };
-    juce::ComboBox modeBox, hpfBox, xfmrBox, presetBox;
+    juce::ComboBox modeBox, hpfBox, xfmrBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     juce::Label modeL, hpfL, xfmrL;
     std::vector<std::unique_ptr<BA>> buttonAtts;
     std::vector<std::unique_ptr<CA>> comboAtts;

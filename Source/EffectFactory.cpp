@@ -22,6 +22,7 @@
 #include "effects/commander/PluginProcessor.h"
 #include "effects/oxyde/PluginProcessor.h"
 #include "effects/ufeq/PluginProcessor.h"
+#include "effects/spacewheel/PluginProcessor.h"
 
 namespace
 {
@@ -48,6 +49,7 @@ namespace
         { "commander",  "TheCommander",   "FET compander: fast FET compressor (2:1 to ALL) and downward expander, alone or together" },
         { "oxyde",      "Oxyde",          "Vintage tape machine: five machine styles, 3.75 / 7.5 / 15 / 30 ips, bias, head bump, wow, flutter, hiss" },
         { "ufeq",       "uFEQ",           "32-band fine-tune parametric EQ, each band stereo / mid / side / left / right" },
+        { "spacewheel", "SpaceWheel",     "Five IRs on a wheel: rotate, ping-pong, random, sequence or morph between spaces, tempo synced" },
     };
 }
 
@@ -86,6 +88,7 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::Commander:  return std::make_unique<TheCommanderProcessor>();
         case EffectType::Oxyde:      return std::make_unique<OxydeProcessor>();
         case EffectType::Ufeq:       return std::make_unique<UfeqProcessor>();
+        case EffectType::SpaceWheel: return std::make_unique<SpaceWheelProcessor>();
     }
     return nullptr;
 }

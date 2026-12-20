@@ -49,11 +49,36 @@ SculptorEditor::SculptorEditor (SculptorProcessor& p)
     info.setMinimumHorizontalScale (0.7f);
     content.addAndMakeVisible (info);
 
-    content.addAndMakeVisible (loadBtn);
-    content.addAndMakeVisible (clearBtn);
+    for (auto* b : { &loadBtn, &pairBtn, &folderBtn, &clearBtn, &prevIr, &nextIr }) content.addAndMakeVisible (b);
     loadBtn.onClick = [this] { chooseFile(); };
+    pairBtn.onClick = [this] { choosePair(); };
+    folderBtn.onClick = [this] { chooseFolder(); };
     clearBtn.onClick = [this] { processor.clearIr(); };
-    loadBtn.setTooltip ("Load a mono or stereo impulse response (WAV, AIFF or FLAC). You can also drop a file on the window.");
+    prevIr.onClick = [this] { juce::String e; if (! processor.stepIrList (-1, e) && e.isNotEmpty()) info.setText (e, juce::dontSendNotification); };
+    nextIr.onClick = [this] { juce::String e; if (! processor.stepIrList (1, e) && e.isNotEmpty()) info.setText (e, juce::dontSendNotification); };
+    loadBtn.setTooltip ("Load a mono or stereo impulse response (WAV, AIFF or FLAC). A file named like Cab_L / Cab_R loads with its partner. "
+                        "You can also drop files on the window.");
+    pairBtn.setTooltip ("Pick two mono files, left and right, to use as one stereo IR");
+    folderBtn.setTooltip ("Pick a folder of IRs (sub-folders included). Left / right files are joined into pairs. Step through them with < and >.");
+    prevIr.setTooltip ("Previous IR in the folder");
+    nextIr.setTooltip ("Next IR in the folder");
+    listBox.setTextWhenNothingSelected ("No IR folder: click Folder...");
+    listBox.setTextWhenNoChoicesAvailable ("No IR files in the folder");
+    listBox.onChange = [this]
+    {
+        const int i = listBox.getSelectedId() - 1;
+        if (i >= 0 && i != processor.getIrListIndex())
+        {
+            juce::String e;
+            if (! processor.loadIrListEntry (i, e)) info.setText (e, juce::dontSendNotification);
+        }
+    };
+    content.addAndMakeVisible (listBox);
+    storeToggle.setTooltip ("Keep the impulse response itself in the session and in presets, so they work without the file "
+                            "(on another computer, or after the file has moved)");
+    storeToggle.setToggleState (processor.getStoreIrInState(), juce::dontSendNotification);
+    storeToggle.onClick = [this] { processor.setStoreIrInState (storeToggle.getToggleState()); };
+    content.addAndMakeVisible (storeToggle);
 
     content.addAndMakeVisible (monoToggle);
     aMono = std::make_unique<BA> (s, "irmono", monoToggle);
@@ -64,6 +89,12 @@ SculptorEditor::SculptorEditor (SculptorProcessor& p)
     setupKnob (attack,   "attack",   "ATTACK",    " ms");
     setupKnob (decay,    "decay",    "DECAY",     " %");
     setupKnob (predelay, "predelay", "PRE-DELAY", " ms");
+    setupKnob (irStart,  "irstart",  "START",     " ms");
+    setupKnob (irLength, "irlength", "LENGTH",    "");
+    setupKnob (irSize,   "irsize",   "SIZE",      " %");
+    irStart.s.setTooltip ("Trims the start of the IR");
+    irLength.s.setTooltip ("How long the IR is (after the start trim), with a short fade at the end. Full = all of it");
+    irSize.s.setTooltip ("Stretches or squeezes the IR in time: a bigger or smaller room or cabinet");
     setupKnob (irLevel,  "irlevel",  "IR LEVEL",  " dB");
     setupKnob (output,   "output",   "OUTPUT",    " dB");
 
@@ -79,11 +110,10 @@ SculptorEditor::SculptorEditor (SculptorProcessor& p)
     setupSelector (hiFreq,      "hiboostfreq", "BOOST FREQ",  { "3 kHz", "4 kHz", "5 kHz", "8 kHz", "10 kHz", "12 kHz", "16 kHz" });
     setupSelector (hiAttenFreq, "hiattenfreq", "ATTEN FREQ",  { "5 kHz", "10 kHz", "20 kHz" });
 
-    for (int i = 0; i < processor.getNumPresets(); ++i)
-        presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); };
-    content.addAndMakeVisible (presetBox);
+    juce::StringArray factory;
+    for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+    presets = std::make_unique<ufx::PresetBar> (processor, "The Sculptor", factory, [this] (int i) { processor.applyPreset (i); });
+    content.addAndMakeVisible (*presets);
 
     addAndMakeVisible (content);
     setResizable (true, true);
@@ -141,6 +171,57 @@ void SculptorEditor::chooseFile()
                           });
 }
 
+void SculptorEditor::choosePair()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Pick the left and the right IR (two files)", processor.getLastIrFolder(),
+                                                   "*.wav;*.aif;*.aiff;*.flac");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::canSelectMultipleItems,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              auto files = fc.getResults();
+                              if (files.size() != 2) { if (! files.isEmpty()) info.setText ("Pick exactly two files: the left and the right IR", juce::dontSendNotification); return; }
+                              // the file whose name says right goes right; otherwise in the order picked
+                              std::string base;
+                              if (irlib::sideOf (files[0].getFileNameWithoutExtension().toStdString(), base) == 1) files.swap (0, 1);
+                              juce::String err;
+                              if (! processor.loadIrPair (files[0], files[1], err)) info.setText (err, juce::dontSendNotification);
+                          });
+}
+
+void SculptorEditor::chooseFolder()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Pick a folder of impulse responses", processor.getLastIrFolder());
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              const auto dir = fc.getResult();
+                              if (! dir.isDirectory()) return;
+                              const int n = processor.setIrFolder (dir);
+                              juce::String err;
+                              if (n > 0 && processor.getIrListIndex() < 0) processor.loadIrListEntry (0, err);
+                              if (n == 0) info.setText ("No WAV, AIFF or FLAC files in " + dir.getFullPathName(), juce::dontSendNotification);
+                          });
+}
+
+void SculptorEditor::refreshList()
+{
+    const auto names = processor.getIrListNames();
+    bool same = names.size() == listBox.getNumItems();
+    for (int i = 0; same && i < names.size(); ++i) same = listBox.getItemText (i) == names[i];
+    if (! same)
+    {
+        listBox.clear (juce::dontSendNotification);
+        for (int i = 0; i < names.size(); ++i) listBox.addItem (names[i], i + 1);
+    }
+    const int idx = processor.getIrListIndex();
+    if (idx >= 0) listBox.setSelectedId (idx + 1, juce::dontSendNotification);
+    else listBox.setSelectedId (0, juce::dontSendNotification);
+    listBox.setTooltip (processor.getIrFolder().getFullPathName());
+    prevIr.setEnabled (names.size() > 0);
+    nextIr.setEnabled (names.size() > 0);
+}
+
 void SculptorEditor::loadFile (const juce::File& f)
 {
     juce::String err;
@@ -151,14 +232,33 @@ void SculptorEditor::loadFile (const juce::File& f)
 bool SculptorEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (const auto& f : files)
-        if (juce::File (f).hasFileExtension ("wav;aif;aiff;flac")) return true;
+        if (juce::File (f).hasFileExtension ("wav;aif;aiff;flac") || juce::File (f).isDirectory()) return true;
     return false;
 }
 
 void SculptorEditor::filesDropped (const juce::StringArray& files, int, int)
 {
+    // a dropped folder becomes the IR list; two dropped files become a left / right pair; one file loads on its own
+    juce::Array<juce::File> irs;
     for (const auto& f : files)
-        if (juce::File (f).hasFileExtension ("wav;aif;aiff;flac")) { loadFile (juce::File (f)); break; }
+    {
+        const juce::File file (f);
+        if (file.isDirectory())
+        {
+            juce::String err;
+            if (processor.setIrFolder (file) > 0) processor.loadIrListEntry (0, err);
+            return;
+        }
+        if (file.hasFileExtension ("wav;aif;aiff;flac")) irs.add (file);
+    }
+    if (irs.size() == 2)
+    {
+        std::string base;
+        if (irlib::sideOf (irs[0].getFileNameWithoutExtension().toStdString(), base) == 1) irs.swap (0, 1);
+        juce::String err;
+        if (! processor.loadIrPair (irs[0], irs[1], err)) info.setText (err, juce::dontSendNotification);
+    }
+    else if (! irs.isEmpty()) loadFile (irs[0]);
 }
 
 void SculptorEditor::changeListenerCallback (juce::ChangeBroadcaster*) { refreshIrInfo(); }
@@ -166,6 +266,8 @@ void SculptorEditor::changeListenerCallback (juce::ChangeBroadcaster*) { refresh
 void SculptorEditor::refreshIrInfo()
 {
     info.setText (processor.getIrInfo(), juce::dontSendNotification);
+    storeToggle.setToggleState (processor.getStoreIrInState(), juce::dontSendNotification);
+    refreshList();
     wave.setMessage ("Drop an impulse response here");
     wave.setPeaks (processor.getIrPreview());
 }
@@ -194,7 +296,7 @@ void SculptorEditor::paint (juce::Graphics& g)
         g.drawText (title, r.getX() + 14, r.getY() + 4, 200, 14, juce::Justification::centredLeft);
     };
     panel (irPanel, "IMPULSE RESPONSE");
-    panel (shapePanel, "SHAPING");
+    panel (shapePanel, "SHAPING AND TIME");
     panel (eqPanel, "PASSIVE-STYLE PROGRAM EQ");
 }
 
@@ -210,31 +312,39 @@ void SculptorEditor::layout()
 {
     auto area = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (20);
     auto header = area.removeFromTop (44);
-    presetBox.setBounds (header.removeFromRight (200).withSizeKeepingCentre (200, 28));
+    presets->setBounds (header.removeFromRight (470).withSizeKeepingCentre (470, 28));
     area.removeFromTop (8);
 
     // IR panel: buttons + info on one row, waveform below
-    irPanel = area.removeFromTop (172);
+    irPanel = area.removeFromTop (204);
     {
         auto in = irPanel.reduced (14, 12);
         in.removeFromTop (8);
         auto row = in.removeFromTop (28);
-        loadBtn.setBounds (row.removeFromLeft (100)); row.removeFromLeft (6);
-        clearBtn.setBounds (row.removeFromLeft (70)); row.removeFromLeft (14);
-        monoToggle.setBounds (row.removeFromLeft (140)); row.removeFromLeft (10);
-        info.setBounds (row);
-        in.removeFromTop (8);
+        loadBtn.setBounds (row.removeFromLeft (86)); row.removeFromLeft (6);
+        pairBtn.setBounds (row.removeFromLeft (86)); row.removeFromLeft (6);
+        folderBtn.setBounds (row.removeFromLeft (86)); row.removeFromLeft (6);
+        clearBtn.setBounds (row.removeFromLeft (62)); row.removeFromLeft (16);
+        monoToggle.setBounds (row.removeFromLeft (130)); row.removeFromLeft (8);
+        storeToggle.setBounds (row.removeFromLeft (170));
+        in.removeFromTop (6);
+        auto row2 = in.removeFromTop (26);
+        prevIr.setBounds (row2.removeFromLeft (28)); row2.removeFromLeft (4);
+        listBox.setBounds (row2.removeFromLeft (330)); row2.removeFromLeft (4);
+        nextIr.setBounds (row2.removeFromLeft (28)); row2.removeFromLeft (12);
+        info.setBounds (row2);
+        in.removeFromTop (6);
         wave.setBounds (in);
     }
     area.removeFromTop (8);
 
     // shaping knobs
-    shapePanel = area.removeFromTop (130);
+    shapePanel = area.removeFromTop (124);
     {
         auto in = shapePanel.reduced (14, 8);
         in.removeFromTop (12);
-        const int w = in.getWidth() / 6;
-        Knob* ks[] { &mix, &attack, &decay, &predelay, &irLevel, &output };
+        const int w = in.getWidth() / 9;
+        Knob* ks[] { &mix, &irStart, &irLength, &irSize, &attack, &decay, &predelay, &irLevel, &output };
         for (auto* k : ks)
         {
             auto cell = in.removeFromLeft (w);

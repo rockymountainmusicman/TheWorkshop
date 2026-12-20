@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // Combined frequency response of the EQ, drawn from the current knob settings.
 class PoolCurveView : public juce::Component
@@ -44,7 +45,7 @@ private:
     juce::Rectangle<int> curvePanel, passivePanel, midPanel, levelPanel;
 
     PoolCurveView curve;
-    juce::ComboBox presetBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     juce::ToggleButton passiveOn { "Low / High section" }, midsOn { "Mid section" };
     Selector lowFreq, hiFreq, hiAttenFreq, midLowFreq, dipFreq, midHighFreq;
     Knob lowBoost, lowAtten, hiBoost, bandwidth, hiAtten;

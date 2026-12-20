@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // Shows the (shaped) impulse response as a mirrored peak display.
 class IrWaveView : public juce::Component
@@ -52,6 +53,9 @@ private:
     void setupKnob (Knob&, const juce::String& id, const juce::String& title, const juce::String& suffix);
     void setupSelector (Selector&, const juce::String& id, const juce::String& title, const juce::StringArray& items);
     void chooseFile();
+    void choosePair();
+    void chooseFolder();
+    void refreshList();
     void loadFile (const juce::File&);
     void refreshIrInfo();
     void layout();
@@ -66,11 +70,13 @@ private:
 
     IrWaveView wave;
     juce::Label info;
-    juce::TextButton loadBtn { "Load IR" }, clearBtn { "Clear" };
-    juce::ToggleButton monoToggle { "Force mono IR" }, eqOn { "EQ on" };
-    juce::ComboBox presetBox;
+    juce::TextButton loadBtn { "Load IR" }, pairBtn { "Load L+R" }, folderBtn { "Folder..." }, clearBtn { "Clear" };
+    juce::TextButton prevIr { "<" }, nextIr { ">" };
+    juce::ComboBox listBox;
+    juce::ToggleButton monoToggle { "Force mono IR" }, storeToggle { "Store IR in session" }, eqOn { "EQ on" };
+    std::unique_ptr<ufx::PresetBar> presets;
     Selector eqPos, lowFreq, hiFreq, hiAttenFreq;
-    Knob mix, attack, decay, predelay, irLevel, output;
+    Knob mix, attack, decay, predelay, irStart, irLength, irSize, irLevel, output;
     Knob lowBoost, lowAtten, hiBoost, bandwidth, hiAtten, tube;
 
     std::unique_ptr<BA> aMono, aEqOn;

@@ -87,11 +87,17 @@ PoolDeckEditor::PoolDeckEditor (PoolDeckProcessor& p)
                                                                "3 kHz", "4 kHz", "5 kHz", "7 kHz" });
     setupSelector (midHighFreq, "midhighfreq", "PEAK FREQ",  { "1.5 kHz", "2 kHz", "3 kHz", "4 kHz", "5 kHz" });
 
-    for (int i = 0; i < processor.getNumPresets(); ++i)
-        presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); };
-    content.addAndMakeVisible (presetBox);
+    {
+
+        juce::StringArray factory;
+
+        for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+
+        presets = std::make_unique<ufx::PresetBar> (processor, "The Pool Deck EQ", factory, [this] (int i) { processor.applyPreset (i); });
+
+        content.addAndMakeVisible (*presets);
+
+    }
 
     addAndMakeVisible (content);
     setResizable (true, true);
@@ -181,10 +187,10 @@ void PoolDeckEditor::layout()
 {
     auto area = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (20);
     auto header = area.removeFromTop (44);
-    presetBox.setBounds (header.removeFromRight (200).withSizeKeepingCentre (200, 28));
-    header.removeFromRight (16);
-    midsOn.setBounds (header.removeFromRight (130).withSizeKeepingCentre (130, 28));
-    passiveOn.setBounds (header.removeFromRight (170).withSizeKeepingCentre (170, 28));
+    presets->setBounds (header.removeFromRight (370).withSizeKeepingCentre (370, 28));
+    header.removeFromRight (10);
+    midsOn.setBounds (header.removeFromRight (120).withSizeKeepingCentre (120, 28));
+    passiveOn.setBounds (header.removeFromRight (160).withSizeKeepingCentre (160, 28));
     area.removeFromTop (8);
 
     curvePanel = area.removeFromTop (170);

@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with twenty-two effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
+One program with twenty-three effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
 any way you like with **TheVirtualPatchbay**. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
@@ -16,7 +16,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | The Horseman | Clean-blend transparent overdrive |
 | uF76 | Optical compressor with a fast-attack panel |
 | The Steward | VU meter with automatic gain staging and a limiter |
-| The Sculptor | IR loader with attack/decay shaping and a passive-style EQ |
+| The Sculptor | IR loader: mono, stereo or left / right pairs, whole folders of IRs, Start / Length / Size (the time of the IR), attack / decay shaping and a passive-style EQ; the IR is saved inside rigs, sessions and presets |
 | The Pool Deck EQ | Passive-style low/high program EQ combined with a three-section tube mid-range EQ, tube stage and live curve |
 | Trem~Gem | Two overlapping, panned tremolos |
 | MagVibe | Optical LED/LDR vibrato and tremolo |
@@ -31,6 +31,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | TheCommander | FET compander: a fast FET-style compressor (attack 20 us to 0.8 ms, ratios 2:1 to 20:1 and ALL) and a downward expander, as Compress, Expand or Compand; colour, sidechain HPF, mix, stereo link |
 | Oxyde | Vintage tape machine: five machine styles (Swiss Studio, Swiss Compact, Japanese Deck, Japanese Hi-Fi, American Broadcast) at 3.75, 7.5, 15 or 30 ips; drive, bias, head bump, wow, flutter, hiss, auto gain, mix |
 | uFEQ | 32-band fine-tune parametric EQ: Bell, Analog Bell, shelves, high / low pass (6 to 48 dB/oct), notch, band pass, tilt; each band Stereo, Mid, Side, Left or Right; drag the points on the curve |
+| SpaceWheel | Five IRs on a wheel: rotate, ping-pong, random, a 16-step sequence or a manual morph between the spaces, tempo synced or free, with Spread so each ear hears a different space |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to
@@ -55,6 +56,38 @@ UTILITY, MEMORY -/+, RECALL, STORE, TRIGGER, BYPASS) and every parameter also on
 unit's published preset list, memories 31-90 for your own (shared by every copy of The80s), and the **Vintage converters** switch
 (31.25 kHz, 16-bit, 12 kHz filters). The effect input is mono (both sides summed); the direct signal is mixed in by Balance. In The
 Workshop the TRIGGER key plays the freeze and fires the gates; MIDI notes work in the separate The80s plugin.
+
+## User presets (every effect)
+Each effect's window has a preset bar: the list (the effect's factory presets, if it has any, then **Your presets**), **<** and **>**
+to step through them, **Save** and **Delete**. Save asks for a name and stores the effect's complete settings in
+`Documents / uFx Presets / <effect name>` as a small `.ufxpreset` file (plain XML, safe to copy to another computer). The separate
+plugins use the same folders, so a preset saved in TheBulbs inside The Workshop shows up in the TheBulbs plugin and the other way
+round. **Open the presets folder** at the bottom of the list shows them in Explorer / Finder. For The Sculptor and SpaceWheel a
+preset includes the impulse responses themselves (when *Store IR in session* is on).
+
+## The Sculptor: IR folders, pairs and time
+* **Load IR** takes a mono or stereo WAV, AIFF or FLAC (any sample rate, up to 20 s). A file named like `Cab_L` / `Cab_R`,
+  `Hall Left` / `Hall Right`, `Room-L` / `Room-R` or `Plate (L)` / `Plate (R)` loads together with its partner as one stereo IR.
+  **Load L+R** joins any two mono files.
+* **Folder...** (or drop a folder) lists every IR in the folder and its sub-folders, with left / right files joined into pairs.
+  Pick one from the list or step with **<** and **>**.
+* **Store IR in session** (on by default) saves the IR itself, losslessly compressed, in sessions, rigs and presets.
+* **Start** (0 to 500 ms), **Length** (10 ms to 20 s, *Full*) and **Size** (50 to 200 %) change the time and duration of the IR.
+
+## SpaceWheel
+Five impulse-response slots around a wheel and a motion program that moves the sound from one space to the next.
+* **Slots**: each loads like The Sculptor (mono, stereo, left / right pairs, drop files on a slot) and has **Level**, **Pan**,
+  **Start**, **Length** and **Size**. **Load folder...** puts the first five IRs of a folder into the slots; **<** and **>** on a
+  slot step it through the whole folder. The slot switch takes a space out of the wheel.
+* **Mode**: *Rotate* (1 to 5 and round), *Ping-pong* (there and back), *Random*, *Sequence* (up to 16 steps, each with its slot,
+  length and glide: click a cell to change it, drag the glide bar) or *Manual* (the **Morph** knob, once around the wheel).
+* **Tempo sync** (a **Division** of 1/16 to 8 bars, locked to the host's timeline) or free **Rate** (50 ms to 60 s per step).
+* **Glide** (how much of each step is spent moving), **Fade curve** (linear, equal power, S-curve, exponential), **Spread** (the
+  right channel runs ahead, so each ear hears a different space), **Tails** (*Ring out* lets each space ring on after the wheel
+  moves on; *Follow* switches the outputs), **Mix** and **Output**.
+* The wheel display lights each space by how much you hear it; the white dot is the left side, the pink dot the right. It
+  redraws at most 20 times a second and only when something moves. A slot that is silent for longer than its tail uses no CPU.
+* The five IRs are saved inside rigs, sessions and presets (*Store IRs in session*).
 
 ## Side and Pan (left / right captures)
 Every slot - built-in effect, NAM Input, The Sculptor's IRs, or a hosted VST3 - has **Side** and **Pan** controls above its window.
@@ -139,7 +172,7 @@ layout scales to fit any window shape and is centred.
   the slider), A = 430 to 444 Hz. **OUTPUT: THRU / MUTE** chooses whether you keep hearing yourself (THRU, listen while tuning)
   or the output is silent while tuning (MUTE, the default). Use the slot's On button to switch the tuner off.
 * **uFx Tuner** also comes on its own as a VST3 and a standalone app, from its own repo (*uFxTuner*) and installer. So do
-  **TheCommander**, **Oxyde** and **uFEQ** (repos *TheCommander*, *Oxyde* and *uFEQ*).
+  **TheCommander**, **Oxyde**, **uFEQ** and **SpaceWheel** (repos *TheCommander*, *Oxyde*, *uFEQ* and *SpaceWheel*).
 
 ## Manufacturer ID
 The plugin is registered under the manufacturer name **uFx** (four-character plugin manufacturer code `uFx1`, plugin code
@@ -156,7 +189,7 @@ The plugin is registered under the manufacturer name **uFx** (four-character plu
   rigs and sessions, and are included in the chain latency. Plugins that only do mono run on one channel and are copied to both sides.
 
 ## IR and NAM library
-IRs (The Sculptor) and NAM models (NAM Input) are kept with your presets. Whenever a rig is saved, or the host saves a session, a copy of
+IRs (The Sculptor) and NAM models (NAM Input) are kept with your presets. SpaceWheel keeps its five IRs inside the rig itself. Whenever a rig is saved, or the host saves a session, a copy of
 each loaded file goes into **AppData / Roaming / The Workshop / IRs** or **NAMs** (the load dialogs start there). **Save rig** also embeds the
 files inside the `.wrig`, so a rig moved to another computer brings its IRs and models along and puts them in that computer's library.
 **Folder** opens the rigs folder, the IR and NAM libraries, or the program data folder.
@@ -177,7 +210,7 @@ The Windows installer can also create desktop shortcuts for every standalone app
 
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
-a test that checks all twenty-two effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
+a test that checks all twenty-three effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
 The Windows run also produces `TheWorkshop-installer` (unsigned; SmartScreen will warn), which installs `TheWorkshopPackInstaller.exe`
 next to the app for **Export pack**.
 
@@ -189,7 +222,7 @@ NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build 
 
 ## Layout
 `Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/dsp/LaneMix.h` is the lane engine (routing plan, delay
-compensation, mixing; tested in `tests/LaneTest.cpp`), `Source/dsp/Patchbay.h` the ready-made routings, `Source/PatchbayView.*` the view. `Source/EffectFactory.*` lists the twenty-two effects.
+compensation, mixing; tested in `tests/LaneTest.cpp`), `Source/dsp/Patchbay.h` the ready-made routings, `Source/PatchbayView.*` the view. `Source/EffectFactory.*` lists the twenty-three effects.
 `Source/effects/<name>/` holds each effect exactly as it ships as a separate plugin (processor, editor, DSP).
 To add another effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
 two .cpp files in CMakeLists.txt. Remove the effect's own `createPluginFilter()` from its PluginProcessor.cpp.

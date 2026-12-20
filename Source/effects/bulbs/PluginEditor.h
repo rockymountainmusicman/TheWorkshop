@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // Live view of the tube's static transfer curve for the current drive / bias / tube / wiring.
 class BulbCurveView : public juce::Component
@@ -57,7 +58,8 @@ private:
 
     BulbSelector selector;
     BulbCurveView curve;
-    juce::ComboBox presetBox, modeBox;
+    juce::ComboBox modeBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     juce::Label modeLabel;
     std::unique_ptr<CA> modeAtt;
     Knob drive, bias, mix, hp, lp, output;

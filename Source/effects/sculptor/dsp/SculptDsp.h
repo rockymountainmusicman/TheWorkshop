@@ -157,7 +157,31 @@ struct IrShape
     double predelayMs = 0.0;     // silence inserted before the IR
     double decayPercent = 100.0; // 100 = natural tail; lower = shorter tail (tail time constant shrinks)
     bool   forceMono = false;    // sum all channels to one
+    double startMs = 0.0;        // trims this much off the start of the IR (before anything else)
+    double lengthMs = 0.0;       // keeps this much of the IR (after the trim and size), with a short fade out; 0 = all of it
+    double sizePercent = 100.0;  // stretches (> 100) or squeezes (< 100) the IR in time, like a bigger or smaller room / cab
 };
+
+// Resamples one channel by 'factor' (2 = twice as long) with linear interpolation (factor 0.25 .. 4).
+inline std::vector<float> stretch (const std::vector<float>& x, double factor)
+{
+    factor = std::min (std::max (factor, 0.25), 4.0);
+    if (x.size() < 2 || std::abs (factor - 1.0) < 1.0e-6) return x;
+    const size_t n = std::max<size_t> (2, (size_t) std::llround ((double) x.size() * factor));
+    std::vector<float> y (n);
+    const double step = (double) (x.size() - 1) / (double) (n - 1);
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double pos = (double) i * step;
+        const size_t k = std::min ((size_t) pos, x.size() - 2);
+        const double f = pos - (double) k;
+        y[i] = (float) (x[k] * (1.0 - f) + x[k + 1] * f);
+    }
+    // a squeezed IR would alias: a gentle 2-point average for each halving keeps the top end tame
+    for (double f = factor; f < 0.75; f *= 2.0)
+        for (size_t i = y.size() - 1; i > 0; --i) y[i] = 0.5f * (y[i] + y[i - 1]);
+    return y;
+}
 
 // Time for the added decay envelope to fall by 60 dB. 100 % -> no envelope.
 inline double decayT60 (double percent) { return 2.0 * std::pow (0.005, 1.0 - std::min (std::max (percent, 0.0), 100.0) / 100.0); }
@@ -175,6 +199,28 @@ inline std::vector<std::vector<float>> shapeIr (const std::vector<std::vector<fl
     }
     else
         for (size_t c = 0; c < std::min<size_t> (2, in.size()); ++c) out.push_back (in[c]);
+
+    // start trim, size and length (the time / duration of the IR)
+    const size_t trim = (size_t) std::llround (std::max (0.0, s.startMs) * 0.001 * sampleRate);
+    for (auto& ch : out)
+    {
+        if (trim > 0) ch.erase (ch.begin(), ch.begin() + (std::ptrdiff_t) std::min (trim, ch.size() > 16 ? ch.size() - 16 : (size_t) 0));
+        if (std::abs (s.sizePercent - 100.0) > 0.05) ch = stretch (ch, s.sizePercent / 100.0);
+        if (s.lengthMs > 0.0)
+        {
+            const size_t keep = std::max<size_t> (16, (size_t) std::llround (s.lengthMs * 0.001 * sampleRate));
+            if (keep < ch.size())
+            {
+                ch.resize (keep);
+                const size_t fade = std::max<size_t> (8, std::min<size_t> (keep / 5, (size_t) (0.03 * sampleRate)));   // up to 30 ms
+                for (size_t i = 0; i < fade && i < keep; ++i)
+                {
+                    const double r = std::cos (0.5 * pi * (double) (i + 1) / (double) fade);
+                    ch[keep - fade + i] = (float) (ch[keep - fade + i] * r * r);
+                }
+            }
+        }
+    }
 
     const size_t pre = (size_t) std::llround (std::max (0.0, s.predelayMs) * 0.001 * sampleRate);
     const size_t attack = (size_t) std::llround (std::max (0.0, s.attackMs) * 0.001 * sampleRate);

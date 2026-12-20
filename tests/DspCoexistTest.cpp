@@ -17,6 +17,8 @@
 #include "commander/dsp/CommanderDsp.h"
 #include "oxyde/dsp/OxydeDsp.h"
 #include "ufeq/dsp/UfeqDsp.h"
+#include "sculptor/dsp/IrLibrary.h"
+#include "spacewheel/dsp/WheelDsp.h"
 #include <cstdio>
 
 int main()
@@ -28,6 +30,9 @@ int main()
     check (std::abs (sculpt::Tube::process (0.3, 0.0) - 0.3) < 1e-12, "tube bypass");
 
     check (std::abs (pooldeck::responseDb (pooldeck::Settings{}, 48000.0, 1000.0)) < 1e-9, "pool deck flat at zero");
+
+    { wheel::Settings w; w.active.fill (true); wheel::Program prog; check (prog.blendAt (w, 1.25).from == 1, "spacewheel rotate"); }
+    check (irlib::collate ({ "a/Hall_L.wav", "a/Hall_R.wav" }).size() == 1, "IR pairs");
 
     steward::Params p;
     check (p.autoLevel && p.refDbfs == -18.0, "steward defaults");

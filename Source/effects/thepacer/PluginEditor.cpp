@@ -200,10 +200,17 @@ ThePacerEditor::ThePacerEditor (ThePacerProcessor& p)
     blurb.setJustificationType (juce::Justification::topLeft);
     content.addAndMakeVisible (blurb);
 
-    for (int i = 0; i < processor.getNumPresets(); ++i) presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); };
-    content.addAndMakeVisible (presetBox);
+    {
+
+        juce::StringArray factory;
+
+        for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+
+        presets = std::make_unique<ufx::PresetBar> (processor, "ThePacer", factory, [this] (int i) { processor.applyPreset (i); });
+
+        content.addAndMakeVisible (*presets);
+
+    }
 
     addAndMakeVisible (content);
     setResizable (true, true);
@@ -313,7 +320,7 @@ void ThePacerEditor::paint (juce::Graphics& g)
     g.drawText ("ThePacer", 30, 18, 200, 40, juce::Justification::centredLeft);
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("for every machine that ever made sound dance across a room", 190, 18, 420, 40, juce::Justification::centredLeft);
+    g.drawFittedText ("for every machine that ever made sound dance across a room", 190, 18, baseW - 515 - 190, 40, juce::Justification::centredLeft, 2, 1.0f);
 
     auto section = [&] (juce::Rectangle<int> r, const juce::String& t)
     {
@@ -336,8 +343,8 @@ void ThePacerEditor::resized()
     content.setBounds (0, 0, baseW, baseH);
     content.setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) baseW));
 
-    presetBox.setBounds (baseW - 250, 24, 220, 28);
-    bypass.setBounds (baseW - 350, 24, 90, 28);
+    presets->setBounds (baseW - 410, 24, 380, 28);
+    bypass.setBounds (baseW - 505, 24, 90, 28);
 
     machineArea = { 24, 66, 210, 300 };
     {

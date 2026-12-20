@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // Two sine waves, one nudged up and one down by the Detune amount, drifting against each other. Purely illustrative.
 class TwinWaveView : public juce::Component
@@ -39,7 +40,7 @@ private:
     static constexpr int baseW = 820, baseH = 480;
 
     TwinWaveView waves;
-    juce::ComboBox presetBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     Knob detune, delay, width, mix, tone, output;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TheMitchEditor)

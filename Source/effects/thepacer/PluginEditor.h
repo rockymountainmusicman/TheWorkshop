@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // The stage, seen from above: the listener in the middle, the sound moving around them with a fading trail.
 // The rotation table shows its turning loudspeaker and beam; the joystick and space desk use the depth of the room.
@@ -50,7 +51,8 @@ private:
     std::array<juce::TextButton, pacer::kNumMachines> machineButtons;
     Knob speed, depth, color, character, symmetry, offset, dance, threshold, counter, mix, output;
     juce::ToggleButton sync { "SYNC" }, retrigger { "RETRIGGER" }, reverse { "REVERSE" }, clamp { "CLAMP" }, bypass { "BYPASS" };
-    juce::ComboBox divisionBox, shapeBox, lawBox, inputBox, presetBox;
+    juce::ComboBox divisionBox, shapeBox, lawBox, inputBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     juce::Label shapeL, lawL, inputL, divisionL, blurb;
     std::vector<std::unique_ptr<BA>> buttonAtts;
     std::vector<std::unique_ptr<CA>> comboAtts;

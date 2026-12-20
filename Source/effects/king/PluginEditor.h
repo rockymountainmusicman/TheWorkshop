@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 class TheKingEditor : public juce::AudioProcessorEditor
 {
@@ -42,7 +43,7 @@ private:
     juce::Rectangle<int> panels[2];
     juce::Slider inTrim, outTrim;
     juce::Label inTrimL, outTrimL;
-    juce::ComboBox presetBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     std::unique_ptr<SA> aInTrim, aOutTrim;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TheKingEditor)

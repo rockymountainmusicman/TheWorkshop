@@ -226,6 +226,9 @@ The80sEditor::The80sEditor (The80sProcessor& p)
     };
     content.addAndMakeVisible (memoryBox);
 
+    presets = std::make_unique<ufx::PresetBar> (processor, "The80s");
+    content.addAndMakeVisible (*presets);
+
     addAndMakeVisible (content);
     setResizable (true, true);
     setResizeLimits (baseW / 2, baseH / 2, baseW * 2, baseH * 2);
@@ -415,6 +418,8 @@ void The80sEditor::resized()
     auto area = juce::Rectangle<int> (28, 232, baseW - 56, baseH - 252);
     auto head = area.removeFromTop (28);
     vintageT.setBounds (head.removeFromRight (360));
+    head.removeFromRight (16);
+    presets->setBounds (head.removeFromRight (430));
     listTitle.setBounds (head);
     area.removeFromTop (6);
     auto right = area.removeFromRight (360);

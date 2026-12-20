@@ -88,10 +88,17 @@ TheDarkOneEditor::TheDarkOneEditor (TheDarkOneProcessor& p)
     hpfL.setText ("SIDECHAIN HPF", juce::dontSendNotification);
     xfmrL.setText ("TRANSFORMER", juce::dontSendNotification);
 
-    for (int i = 0; i < processor.getNumPresets(); ++i) presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); };
-    content.addAndMakeVisible (presetBox);
+    {
+
+        juce::StringArray factory;
+
+        for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+
+        presets = std::make_unique<ufx::PresetBar> (processor, "TheDarkOne", factory, [this] (int i) { processor.applyPreset (i); });
+
+        content.addAndMakeVisible (*presets);
+
+    }
 
     addAndMakeVisible (content);
     setResizable (true, true);
@@ -159,7 +166,7 @@ void TheDarkOneEditor::paint (juce::Graphics& g)
     g.drawText ("TheDarkOne", 30, 18, 260, 40, juce::Justification::centredLeft);
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("Optical + discrete mastering compressor, Nickel / Iron / Steel", 250, 18, 420, 40, juce::Justification::centredLeft);
+    g.drawFittedText ("Optical + discrete mastering compressor, Nickel / Iron / Steel", 250, 18, baseW - 515 - 250, 40, juce::Justification::centredLeft, 2, 1.0f);
 
     auto section = [&] (juce::Rectangle<int> r, const juce::String& t)
     {
@@ -190,8 +197,8 @@ void TheDarkOneEditor::resized()
     content.setBounds (0, 0, baseW, baseH);
     content.setTransform (juce::AffineTransform::scale (scale));
 
-    presetBox.setBounds (baseW - 250, 24, 220, 28);
-    bypass.setBounds (baseW - 350, 24, 90, 28);
+    presets->setBounds (baseW - 410, 24, 380, 28);
+    bypass.setBounds (baseW - 505, 24, 90, 28);
 
     // the two meters on top
     optoVu.setBounds (40, 70, 440, 170);
