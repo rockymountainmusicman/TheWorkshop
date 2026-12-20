@@ -46,17 +46,23 @@ PatchbayView::LaneBox::LaneBox (PatchbayView& o, int l) : owner (o), lane (l)
 {
     auto& ln = owner.processor.getLane (lane);
 
-    sourceBox.addItem ("From input", 1);
-    for (int j = 0; j < lane; ++j) sourceBox.addItem (juce::String ("From ") + wslane::laneName (j), j + 2);
-    sourceBox.setTooltip ("Where this lane is fed from: the Workshop input, or the output of an earlier lane (series and splits)");
-    sourceBox.onChange = [this, &ln] { ln.source = sourceBox.getSelectedId() - 2; owner.processor.laneSettingsChanged(); };
+    patchBtn.setTooltip ("This lane's patch cables: where it is fed from (the input and / or earlier lanes, summed), which later "
+                         "lanes it sends to, and whether it goes to the mix. Untick a cable to disconnect it. You can also click a cable.");
+    patchBtn.onClick = [this] { showPatchMenu(); };
+
+    post.setClickingTogglesState (true);
+    post.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a7bd5));
+    post.setTooltip ("Send point. Off (pre-fader): later lanes get this lane straight after its effects.  On (post-fader): they get it "
+                     "after its LEVEL, PAN, polarity and mute, so a split panned L64 / R64 keeps its panning when both sides go into one lane. "
+                     "An empty post-fader lane works as a level / pan stage.");
+    post.onClick = [this, &ln] { ln.postFader = post.getToggleState(); owner.processor.laneSettingsChanged(); owner.refresh(); };
 
     for (int i = 0; i < wslane::kNumInputs; ++i) inputBox.addItem (wslane::inputName (i), i + 1);
     inputBox.setTooltip ("Which side of the source the lane hears: both, left only, right only, or the mono sum");
     inputBox.onChange = [this, &ln] { ln.input = inputBox.getSelectedId() - 1; owner.repaint(); };
 
     for (int i = 0; i < wslane::kNumOuts; ++i) outBox.addItem (juce::String ("Out: ") + wslane::outName (i), i + 1);
-    outBox.setTooltip ("Auto: heard unless a later lane takes it as its source.  Mix: always heard (an empty lane set to Mix is a dry path).  "
+    outBox.setTooltip ("Auto: heard unless a later lane takes it as a cable.  Mix: always heard (an empty lane set to Mix is a dry path).  "
                        "Send only: only feeds other lanes.");
     outBox.onChange = [this, &ln] { ln.out = outBox.getSelectedId() - 1; owner.processor.laneSettingsChanged(); };
 
@@ -84,7 +90,30 @@ PatchbayView::LaneBox::LaneBox (PatchbayView& o, int l) : owner (o), lane (l)
     pan.setTooltip ("Where the lane sits in the mix (a balance: hard left keeps only the lane's left side)");
     pan.onValueChange = [this, &ln] { ln.pan = (float) (pan.getValue() / 100.0); };
 
-    for (auto* lb : { &levelL, &panL })
+    align.setSliderStyle (juce::Slider::LinearHorizontal);
+    align.setTextBoxStyle (juce::Slider::TextBoxRight, false, 112, 20);
+    align.setRange (0.0, (double) wsroute::kMaxAlignMs, 0.001);
+    align.setSkewFactorFromMidPoint (2.0);
+    align.setDoubleClickReturnValue (true, 0.0);
+    align.textFromValueFunction = [this] (double v)
+    {
+        const double fs = owner.processor.getSampleRate() > 0 ? owner.processor.getSampleRate() : 48000.0;
+        return juce::String (v, 2) + " ms / " + juce::String (wsroute::alignSamples ((float) v, fs)) + " smp";
+    };
+    align.valueFromTextFunction = [this] (const juce::String& t)
+    {
+        const auto lower = t.toLowerCase();
+        if (lower.contains ("ms")) return lower.upToFirstOccurrenceOf ("ms", false, false).retainCharacters ("0123456789.").getDoubleValue();
+        const double v = lower.retainCharacters ("0123456789.").getDoubleValue();
+        const double fs = owner.processor.getSampleRate() > 0 ? owner.processor.getSampleRate() : 48000.0;
+        return lower.containsChar ('s') ? v * 1000.0 / fs : v;
+    };
+    align.setTooltip ("Manual time align of the whole lane: delays it 0 to 20 ms against the other lanes (not compensated). "
+                      "Watch the PHASE bar: slide until it is as far right (green) as it goes. If it can only go left (red), press the polarity button.");
+    align.onValueChange = [this, &ln] { ln.alignMs = (float) align.getValue(); };
+    addAndMakeVisible (align);
+
+    for (auto* lb : { &levelL, &panL, &alignL })
     {
         lb->setColour (juce::Label::textColourId, juce::Colours::grey);
         lb->setFont (juce::FontOptions (10.5f, juce::Font::bold));
@@ -92,6 +121,7 @@ PatchbayView::LaneBox::LaneBox (PatchbayView& o, int l) : owner (o), lane (l)
     }
     levelL.setText ("LEVEL", juce::dontSendNotification);
     panL.setText ("PAN", juce::dontSendNotification);
+    alignL.setText ("ALIGN", juce::dontSendNotification);
 
     mute.setTooltip ("Mute the lane (it keeps running, so unmuting is seamless)");
     solo.setTooltip ("Solo: hear only the soloed lanes");
@@ -106,7 +136,7 @@ PatchbayView::LaneBox::LaneBox (PatchbayView& o, int l) : owner (o), lane (l)
     invert.onClick = [this, &ln] { ln.invert = invert.getToggleState(); };
     edit.onClick   = [this] { if (owner.onEditChain) owner.onEditChain (WorkshopProcessor::laneChain (lane)); };
 
-    for (juce::Component* c : { (juce::Component*) &sourceBox, (juce::Component*) &inputBox, (juce::Component*) &outBox, (juce::Component*) &level,
+    for (juce::Component* c : { (juce::Component*) &patchBtn, (juce::Component*) &post, (juce::Component*) &inputBox, (juce::Component*) &outBox, (juce::Component*) &level,
                                 (juce::Component*) &pan, (juce::Component*) &mute, (juce::Component*) &solo, (juce::Component*) &invert, (juce::Component*) &edit })
         addAndMakeVisible (*c);
     sync();
@@ -115,16 +145,28 @@ PatchbayView::LaneBox::LaneBox (PatchbayView& o, int l) : owner (o), lane (l)
 void PatchbayView::LaneBox::sync()
 {
     const auto& ln = owner.processor.getLane (lane);
-    sourceBox.setSelectedId (juce::jlimit (-1, lane - 1, ln.source.load()) + 2, juce::dontSendNotification);
-    sourceBox.setEnabled (lane > 0);
+    patchBtn.setButtonText ("In: " + PatchbayView::cablesText (ln.from.load() & ((2u << lane) - 1u)).replace ("the input", "input"));
+    post.setToggleState (ln.postFader.load(), juce::dontSendNotification);
     inputBox.setSelectedId (ln.input.load() + 1, juce::dontSendNotification);
     outBox.setSelectedId (ln.out.load() + 1, juce::dontSendNotification);
     if (! level.isMouseButtonDown()) level.setValue (ln.levelDb.load(), juce::dontSendNotification);
     if (! pan.isMouseButtonDown()) pan.setValue (juce::roundToInt (ln.pan.load() * 100.0f), juce::dontSendNotification);
+    if (! align.isMouseButtonDown()) align.setValue (ln.alignMs.load(), juce::dontSendNotification);
     mute.setToggleState (ln.mute.load(), juce::dontSendNotification);
     solo.setToggleState (ln.solo.load(), juce::dontSendNotification);
     invert.setToggleState (ln.invert.load(), juce::dontSendNotification);
     repaint();
+}
+
+void PatchbayView::LaneBox::tick()
+{
+    auto& ln = owner.processor.getLane (lane);
+    const float db = juce::Decibels::gainToDecibels (ln.peak.exchange (0.0f), -60.0f);
+    meterDb = db > meterDb ? db : juce::jmax (db, meterDb - 1.5f);
+    corrValid = ln.hasRest.load() && owner.plan.audible[lane];
+    corr += (ln.correlation.load() - corr) * 0.25f;
+    repaint (meterArea);
+    repaint (phaseArea);
 }
 
 juce::Point<float> PatchbayView::LaneBox::inJack() const   { return getBounds().toFloat().getRelativePoint (0.0f, 0.5f); }
@@ -151,6 +193,7 @@ void PatchbayView::LaneBox::paint (juce::Graphics& g)
     auto summary = owner.processor.chainSummary (chain);
     juce::String state;
     if (! plays) state = "empty: drop an effect here (Ctrl copies), or set Out to Mix for a dry path";
+    else if (p.source[lane] == -2) state = "disconnected: no cable in";
     else if (summary.isEmpty()) state = "dry (no effects)";
     else if (! p.heard[lane]) state = "feeds other lanes, not heard";
     else if (! p.audible[lane]) state = "muted";
@@ -161,19 +204,65 @@ void PatchbayView::LaneBox::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colour (0xffe8b84a));
         g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
-        g.drawText (state.toUpperCase(), getLocalBounds().reduced (14, 6).removeFromTop (22), juce::Justification::centredRight);
+        g.drawText (state.toUpperCase(), getLocalBounds().reduced (14, 6).removeFromTop (22).withTrimmedRight (16), juce::Justification::centredRight);
+    }
+
+    // level meter (the lane in the mix), on the right edge
+    {
+        auto m = meterArea.toFloat();
+        g.setColour (juce::Colour (0xff0b0c0f));
+        g.fillRoundedRectangle (m, 2.0f);
+        const float f = juce::jlimit (0.0f, 1.0f, (meterDb + 60.0f) / 66.0f);
+        const auto fill = m.withTrimmedTop (m.getHeight() * (1.0f - f));
+        g.setColour (meterDb > -3.0f ? juce::Colour (0xfff85149) : meterDb > -12.0f ? juce::Colour (0xffd29922) : juce::Colour (0xff3fb950));
+        g.fillRoundedRectangle (fill, 2.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.fillRect (m.getX(), m.getY() + m.getHeight() * (6.0f / 66.0f), m.getWidth(), 1.0f);    // 0 dB
+    }
+
+    // phase match against the rest of the mix: -1 (cancelling) .. +1 (in phase)
+    {
+        auto r2 = phaseArea;
+        g.setColour (juce::Colours::grey);
+        g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+        g.drawText ("PHASE", r2.removeFromLeft (44), juce::Justification::centredLeft);
+        auto bar = r2.withSizeKeepingCentre (r2.getWidth(), 10).toFloat();
+        g.setColour (juce::Colour (0xff0b0c0f));
+        g.fillRoundedRectangle (bar, 3.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.3f));
+        g.fillRect (bar.getCentreX(), bar.getY() - 2, 1.0f, bar.getHeight() + 4);
+        if (corrValid)
+        {
+            const float c = juce::jlimit (-1.0f, 1.0f, corr);
+            const float x0 = bar.getCentreX(), x1 = x0 + c * bar.getWidth() * 0.5f;
+            const auto col = c > 0.5f ? juce::Colour (0xff3fb950) : c > 0.0f ? juce::Colour (0xffd29922) : juce::Colour (0xfff85149);
+            g.setColour (col);
+            g.fillRoundedRectangle (juce::Rectangle<float> (juce::jmin (x0, x1), bar.getY(), std::abs (x1 - x0), bar.getHeight()), 3.0f);
+            g.setFont (juce::FontOptions (10.0f));
+            g.drawText (juce::String (c, 2), juce::Rectangle<int> (phaseArea.getRight() + 4, phaseArea.getY(), 32, phaseArea.getHeight()),
+                        juce::Justification::centredLeft);
+        }
+        else
+        {
+            g.setColour (juce::Colours::grey);
+            g.setFont (juce::FontOptions (10.0f));
+            g.drawText ("with other lanes heard", bar.toNearestInt(), juce::Justification::centred);
+        }
     }
 }
 
 void PatchbayView::LaneBox::resized()
 {
     auto r = getLocalBounds().reduced (14, 6);
+    meterArea = juce::Rectangle<int> (getWidth() - 14, 8, 7, getHeight() - 16);
+    r.removeFromRight (8);
     r.removeFromTop (26);
     auto row1 = r.removeFromTop (26);
-    sourceBox.setBounds (row1.removeFromLeft (122)); row1.removeFromLeft (6);
+    patchBtn.setBounds (row1.removeFromLeft (132));  row1.removeFromLeft (6);
     inputBox.setBounds (row1.removeFromLeft (100));  row1.removeFromLeft (6);
     outBox.setBounds (row1.removeFromLeft (112));    row1.removeFromLeft (8);
-    edit.setBounds (row1.removeFromRight (50));
+    edit.setBounds (row1.removeFromRight (50)); row1.removeFromRight (4);
+    post.setBounds (row1.removeFromRight (46));
     r.removeFromTop (8);
     auto row2 = r.removeFromTop (26);
     invert.setBounds (row2.removeFromRight (30)); row2.removeFromRight (4);
@@ -183,6 +272,12 @@ void PatchbayView::LaneBox::resized()
     auto a = row2.removeFromLeft (half), b = row2;
     levelL.setBounds (a.removeFromLeft (40)); level.setBounds (a.reduced (2, 0));
     panL.setBounds (b.removeFromLeft (30));   pan.setBounds (b.reduced (2, 0));
+    r.removeFromTop (8);
+    auto row3 = r.removeFromTop (24);
+    auto alignPart = row3.removeFromLeft (row3.getWidth() * 3 / 5);
+    alignL.setBounds (alignPart.removeFromLeft (40)); align.setBounds (alignPart.reduced (2, 0));
+    row3.removeFromLeft (10);
+    phaseArea = row3.withTrimmedRight (36);
 }
 
 void PatchbayView::LaneBox::itemDropped (const SourceDetails& d)
@@ -192,6 +287,105 @@ void PatchbayView::LaneBox::itemDropped (const SourceDetails& d)
     int c, i;
     if (wsdrag::parse (d.description, c, i) && owner.onSlotDropped)
         owner.onSlotDropped (c, i, WorkshopProcessor::laneChain (lane), wsdrag::copyModifier());
+}
+
+void PatchbayView::LaneBox::showPatchMenu()
+{
+    auto& ln = owner.processor.getLane (lane);
+    const unsigned from = ln.from.load();
+    juce::PopupMenu m;
+    m.addSectionHeader (juce::String (wslane::laneName (lane)) + ": cables in (summed)");
+    m.addItem (juce::PopupMenu::Item ("From the input").setID (1).setTicked ((from & wslane::kFromInput) != 0));
+    for (int k = 0; k < lane; ++k)
+        m.addItem (juce::PopupMenu::Item (juce::String ("From ") + wslane::laneName (k)).setID (10 + k).setTicked (wslane::feedsFrom (from, k)));
+    if (lane < wslane::kNumLanes - 1)
+    {
+        m.addSectionHeader ("Sends out");
+        for (int j = lane + 1; j < wslane::kNumLanes; ++j)
+            m.addItem (juce::PopupMenu::Item (juce::String ("To ") + wslane::laneName (j))
+                           .setID (20 + j).setTicked (wslane::feedsFrom (owner.processor.getLane (j).from.load(), lane)));
+    }
+    m.addItem (juce::PopupMenu::Item ("To the mix").setID (30).setTicked (owner.plan.heard[lane]));
+    m.addSeparator();
+    m.addItem (juce::PopupMenu::Item ("Disconnect all cables in").setID (40).setEnabled (from != 0));
+
+    juce::Component::SafePointer<LaneBox> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&patchBtn), [safe, from] (int r)
+    {
+        if (safe == nullptr || r <= 0) return;
+        auto& o = safe->owner;
+        const int me = safe->lane;
+        if (r == 1) o.connect (me, -1, (from & wslane::kFromInput) == 0);
+        else if (r >= 10 && r < 10 + wslane::kNumLanes) o.connect (me, r - 10, ! wslane::feedsFrom (from, r - 10));
+        else if (r >= 20 && r < 20 + wslane::kNumLanes) o.connect (r - 20, me, ! wslane::feedsFrom (o.processor.getLane (r - 20).from.load(), me));
+        else if (r == 30) o.setToMix (me, ! o.plan.heard[me]);
+        else if (r == 40) { o.processor.getLane (me).from = 0u; o.processor.laneSettingsChanged(); o.refresh(); }
+    });
+}
+
+juce::String PatchbayView::cablesText (unsigned from)
+{
+    juce::StringArray parts;
+    if ((from & wslane::kFromInput) != 0) parts.add ("the input");
+    for (int k = 0; k < wslane::kNumLanes; ++k)
+        if (wslane::feedsFrom (from, k)) parts.add (juce::String (wslane::laneName (k)).replace ("Lane ", ""));
+    if (parts.isEmpty()) return "nothing (disconnected)";
+    if ((from & wslane::kFromInput) == 0) return (parts.size() == 1 ? "lane " : "lanes ") + parts.joinIntoString (" + ");
+    return parts.joinIntoString (" + ");
+}
+
+void PatchbayView::connect (int lane, int src, bool on)
+{
+    if (! juce::isPositiveAndBelow (lane, wslane::kNumLanes) || src >= lane) return;
+    auto& ln = processor.getLane (lane);
+    const unsigned bit = wslane::fromSource (src);
+    ln.from = on ? (ln.from.load() | bit) : (ln.from.load() & ~bit);
+    processor.laneSettingsChanged();
+    refresh();
+}
+
+void PatchbayView::setToMix (int lane, bool on)
+{
+    processor.getLane (lane).out = on ? wslane::outMix : wslane::outSend;
+    processor.laneSettingsChanged();
+    refresh();
+}
+
+int PatchbayView::hitCable (juce::Point<float> pt) const
+{
+    for (int i = (int) cables.size() - 1; i >= 0; --i)
+    {
+        juce::Point<float> nearest;
+        cables[(size_t) i].path.getNearestPoint (pt, nearest);
+        if (nearest.getDistanceFrom (pt) < 6.0f) return i;
+    }
+    return -1;
+}
+
+void PatchbayView::mouseMove (const juce::MouseEvent& e)
+{
+    const int h = hitCable (e.position);
+    if (h != hoverCable) { hoverCable = h; setMouseCursor (h >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); }
+}
+
+void PatchbayView::mouseDown (const juce::MouseEvent& e)
+{
+    const int h = hitCable (e.position);
+    if (h < 0) return;
+    const auto c = cables[(size_t) h];
+    const juce::String from = c.src == -3 ? juce::String (wslane::laneName (c.lane)) : c.src < 0 ? juce::String ("Input") : juce::String (wslane::laneName (c.src));
+    const juce::String to = c.src == -3 ? juce::String ("the mix") : juce::String (wslane::laneName (c.lane));
+    juce::PopupMenu m;
+    m.addSectionHeader (from + " > " + to);
+    m.addItem (1, "Disconnect this cable");
+    juce::Component::SafePointer<PatchbayView> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (juce::Rectangle<int> (e.getScreenX(), e.getScreenY(), 1, 1)),
+                     [safe, c] (int r)
+                     {
+                         if (safe == nullptr || r != 1) return;
+                         if (c.src == -3) safe->setToMix (c.lane, false);
+                         else safe->connect (c.lane, c.src, false);
+                     });
 }
 
 //==============================================================================
@@ -215,7 +409,7 @@ PatchbayView::PatchbayView (WorkshopProcessor& p) : processor (p)
     hint.setText ("Drag effects from the list onto a lane (hold Ctrl to copy).", juce::dontSendNotification);
     addAndMakeVisible (hint);
     refresh();
-    startTimerHz (8);
+    startTimerHz (24);
 }
 
 PatchbayView::~PatchbayView() { stopTimer(); }
@@ -229,6 +423,9 @@ void PatchbayView::refresh()
 
 void PatchbayView::timerCallback()
 {
+    if (! isShowing()) return;
+    for (auto& b : boxes) b->tick();
+    if (++ticks % 6 != 0) return;
     const auto p = processor.currentPlan();
     if (std::memcmp (&p, &plan, sizeof (p)) != 0) { plan = p; for (auto& b : boxes) b->repaint(); }
     repaint();          // summaries and bypass states change from the chain list too
@@ -277,32 +474,59 @@ void PatchbayView::paint (juce::Graphics& g)
     const auto inJackPt = inputNode().getRelativePoint (1.0f, 0.5f);
     const auto mixIn = mixNode().getRelativePoint (0.0f, 0.5f);
     int thruCount = 0;
+    cables.clear();
+    auto curve = [] (juce::Point<float> a, juce::Point<float> b)
+    {
+        juce::Path p;
+        p.startNewSubPath (a);
+        const float dx = juce::jmax (30.0f, std::abs (b.x - a.x) * 0.5f);
+        p.cubicTo (a.x + dx, a.y, b.x - dx, b.y, b.x, b.y);
+        return p;
+    };
+    auto stroke = [&g, this] (const juce::Path& p, juce::Point<float> a, juce::Point<float> z, juce::Colour col, bool live)
+    {
+        const bool hot = hoverCable == (int) cables.size();
+        g.setColour (juce::Colours::black.withAlpha (0.5f));
+        g.strokePath (p, juce::PathStrokeType (hot ? 7.0f : 5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (hot ? juce::Colours::white : col.withAlpha (live ? 0.95f : 0.3f));
+        g.strokePath (p, juce::PathStrokeType (hot ? 3.4f : 2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (a));
+        g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (z));
+    };
     for (int i = 0; i < wslane::kNumLanes; ++i)
     {
         if (! plan.plays[i]) continue;
         auto& b = *boxes[(size_t) i];
-        const auto col = laneColour[plan.source[i] < 0 ? i : plan.source[i]];
-        if (plan.source[i] < 0)
-            cable (g, inJackPt, b.inJack(), col, true);
-        else
+        int nIn = 0;
+        for (int k = -1; k < i; ++k)
         {
-            auto& s = *boxes[(size_t) plan.source[i]];
+            if ((plan.from[i] & wslane::fromSource (k)) == 0) continue;
+            const auto z = b.inJack().translated (0.0f, 7.0f * (float) nIn++ - 0.0f);
+            if (k < 0)
+            {
+                const auto p = curve (inJackPt, z);
+                stroke (p, inJackPt, z, laneColour[i], true);
+                cables.push_back ({ p, i, -1 });
+                continue;
+            }
+            auto& s = *boxes[(size_t) k];
             const float off = 6.0f * (float) thruCount++;
-            const auto a = s.thruJack(), z = b.inJack();
+            const auto a = s.thruJack();
             const float rightX = (float) s.getRight() + 16.0f + off, leftX = (float) b.getX() - 18.0f - off;
             const float gapY = (float) b.getY() - 8.0f + off * 0.3f;
             juce::Path p;
             p.startNewSubPath (a);
             p.lineTo (rightX, a.y); p.lineTo (rightX, gapY); p.lineTo (leftX, gapY); p.lineTo (leftX, z.y); p.lineTo (z);
             p = p.createPathWithRoundedCorners (10.0f);
-            g.setColour (juce::Colours::black.withAlpha (0.5f));
-            g.strokePath (p, juce::PathStrokeType (5.0f));
-            g.setColour (col.withAlpha (0.95f));
-            g.strokePath (p, juce::PathStrokeType (2.6f));
-            g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (a));
-            g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (z));
+            stroke (p, a, z, laneColour[k], true);
+            cables.push_back ({ p, i, k });
         }
-        if (plan.heard[i]) cable (g, b.mixJack(), mixIn, laneColour[i], plan.audible[i]);
+        if (plan.heard[i])
+        {
+            const auto p = curve (b.mixJack(), mixIn);
+            stroke (p, b.mixJack(), mixIn, laneColour[i], plan.audible[i]);
+            cables.push_back ({ p, i, -3 });
+        }
     }
     cable (g, mixNode().getRelativePoint (1.0f, 0.5f), busNode().getRelativePoint (0.0f, 0.5f), accent, true);
     cable (g, busNode().getRelativePoint (1.0f, 0.5f), outNode().getRelativePoint (0.0f, 0.5f), accent, true);

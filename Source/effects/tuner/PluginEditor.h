@@ -29,9 +29,12 @@ private:
     juce::Slider refSlider;
     juce::Label refLabel;
     juce::TextButton minus { "-" }, plus { "+" }, reset { "440" };
-    juce::ToggleButton muteBox { "Mute output while tuning" };
+    // while tuning: THRU (listen: the audio keeps playing) or MUTE (silent stage tuning); the "mute" parameter
+    juce::TextButton thruBtn { "THRU  (listen while tuning)" }, muteBtn { "MUTE  (silent while tuning)" };
+    juce::Label outLabel;
+    void setMute (bool);
+    void syncMute();
     std::unique_ptr<SA> refAtt;
-    std::unique_ptr<BA> muteAtt;
 
     std::vector<float> samples;
     bool hasPitch = false;

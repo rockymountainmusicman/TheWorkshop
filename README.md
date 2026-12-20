@@ -79,13 +79,26 @@ lane ever reaches another lane unless you patch it there**. The lanes are mixed,
   Hold **Ctrl** while dropping to **copy** it instead (a second instance with the same settings, IR and NAM model). Right-click an effect
   for **Move to** / **Copy to**.
 * **TheVirtualPatchbay** (button above the tabs) shows the whole signal path as cables: input, lanes, mix, bus, out. Every lane has:
-  * **Source**: *From input*, or *From lane A/B/C* (an earlier lane's output: series and splits).
+  * **In** (the patch button): the lane's cables. Tick *From the input* and / or any earlier lanes; several cables are summed
+    (B and C both into D) and lined up in time. The same menu has **Sends out** (to each later lane) and **To the mix**, so A can
+    send to B, C and the mix at once. Untick a cable, or click a cable in the drawing, to **disconnect** it; a lane with no cable in
+    is silent.
+  * **POST** (send point): off, later lanes get the lane straight after its effects (pre-fader). On, they get it after its level,
+    pan, Ø and mute, so a split panned L64 / R64 keeps its panning when both sides go into one lane. An empty POST lane that feeds
+    another lane works as a level / pan stage.
   * **Input side**: *Both in*, *Left in*, *Right in*, *Mono sum* (picked from the source).
   * **Out**: *Auto* (heard unless a later lane takes it as its source), *Mix* (always heard; an **empty lane set to Mix is a dry
     path**), *Send only* (feeds other lanes, not heard).
   * **Level** (-inf to +12 dB), **Pan** (balance), **M**ute, **S**olo, **Ø** polarity, and **Edit** (show its effects in the list).
+  * **ALIGN** (0 to 20 ms, ms and samples, not compensated) to slide the whole lane against the others.
+  * A **level meter** (the lane in the mix) and a **PHASE** bar: how well the lane lines up with everything else that is heard, from
+    -1 (cancelling, red) through 0 to +1 (in phase, green). To line up two captures or mics, play something with a clear attack and
+    slide ALIGN (on the lane, or on the instance) until the bar is as far right as it goes; if the best you can get is to the left,
+    press Ø.
 * **Configurations** (patchbay menu): *Parallel*, *Series A > B > C > D*, *L / R captures* (A = left input played left, B = right input
-  played right), *L / R rigs in series*, *Wide double*, *Split after A*, *Wet / dry*, *Dry + effect sends*. **Save this routing...**
+  played right), *L / R rigs in series*, *Wide double*, *Split after A*, *Wet / dry*, *Dry + effect sends*, *Split A > B + C > D* (input 1 into A,
+  A split into B and C post-fader at L64 / R64, both summed into D, D to the mix: for example A = Tuner, The King, NAM; D = The80s,
+  MagVibe, TheWyde; bus = TheDarkOne, The Steward). **Save this routing...**
   keeps your own in `AppData/Roaming/The Workshop/Patchbay` (*.wpatch*: the lanes' routing and mix, not the effects). The routing is
   also saved with every rig and session.
 * **Delay compensation** is automatic: every heard lane is lined up with the most latent path to the mix (a lane fed from another
@@ -120,8 +133,10 @@ layout scales to fit any window shape and is centred.
 * **NAM Input**: load a `.nam` file (button or drag and drop). Put it first in the chain. It works on one channel: the two
   sides are summed, processed, and sent to both. NAM captures are made at 48 kHz, so set your interface to 48 kHz.
 * **Tuner**: shows the note and cents. Set the reference with the slider or the - / + buttons (1 Hz steps, 0.1 Hz with
-  the slider), A = 430 to 444 Hz. It mutes the output while tuning by default; untick that to keep hearing yourself, or use
-  the slot's On button to switch the tuner off.
+  the slider), A = 430 to 444 Hz. **OUTPUT: THRU / MUTE** chooses whether you keep hearing yourself (THRU, listen while tuning)
+  or the output is silent while tuning (MUTE, the default). Use the slot's On button to switch the tuner off.
+* **uFx Tuner** is also built on its own as a VST3 and a standalone app (the *uFxTuner* artefacts, and the *uFx Tuner* option in
+  the Windows installer).
 
 ## Manufacturer ID
 The plugin is registered under the manufacturer name **uFx** (four-character plugin manufacturer code `uFx1`, plugin code

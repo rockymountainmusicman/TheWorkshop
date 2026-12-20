@@ -34,6 +34,13 @@ jobs:
           name: TheWorkshop-${{ matrix.os }}
           path: build/TheWorkshop_artefacts/Release/VST3
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uFxTuner-${{ matrix.os }}
+          path: |
+            build/uFxTuner_artefacts/Release/VST3
+            build/uFxTuner_artefacts/Release/Standalone
+
       - name: Windows installer
         if: runner.os == 'Windows'
         continue-on-error: true
@@ -48,6 +55,9 @@ jobs:
           $packer = Get-ChildItem -Path build -Recurse -Filter TheWorkshopPackInstaller.exe | Select-Object -First 1
           if ($packer) { Copy-Item $packer.FullName dist/Scanner/TheWorkshopPackInstaller.exe }
           if (Test-Path build/TheWorkshop_artefacts/Release/Standalone) { Copy-Item -Recurse build/TheWorkshop_artefacts/Release/Standalone dist/Standalone }
+          New-Item -ItemType Directory -Force dist/Tuner | Out-Null
+          if (Test-Path build/uFxTuner_artefacts/Release/VST3) { Copy-Item -Recurse build/uFxTuner_artefacts/Release/VST3 dist/Tuner/VST3 }
+          if (Test-Path build/uFxTuner_artefacts/Release/Standalone) { Copy-Item -Recurse build/uFxTuner_artefacts/Release/Standalone dist/Tuner/Standalone }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TheWorkshop.iss
 
       - name: Upload installer

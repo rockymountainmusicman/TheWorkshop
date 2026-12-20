@@ -118,7 +118,7 @@ int main()
     {
         Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L;
         for (int i = 0; i < 3; ++i) r.st[i].numSlots = 1;
-        r.mix[1].source = 0; r.mix[2].source = 1;
+        r.mix[1].from = fromSource (0); r.mix[2].from = fromSource (1);
         r.run (L, R, [] (int, float* l, float* rr, int n) { for (int i = 0; i < n; ++i) { l[i] *= 2; rr[i] *= 2; } });
         float e = 0; for (size_t i = 256; i < L.size(); ++i) e = std::max (e, std::abs (L[i] - 8 * L0[i]));
         CHECK (e < 1e-4f, "series: x2 three times = x8 (%g)", e);
@@ -127,14 +127,14 @@ int main()
     }
     // a series through an empty lane skips it: A -> (B empty) -> C means C is fed from A
     {
-        Rig r; r.st[0].numSlots = 1; r.st[2].numSlots = 1; r.mix[1].source = 0; r.mix[2].source = 1;
+        Rig r; r.st[0].numSlots = 1; r.st[2].numSlots = 1; r.mix[1].from = fromSource (0); r.mix[2].from = fromSource (1);
         const auto p = plan (r.st, r.mix);
         CHECK (p.source[2] == 0 && ! p.heard[0] && p.heard[2], "skip the empty lane");
     }
     // wet / dry: A to the mix always and also feeding B (a reverb at x0.5): dry + wet
     {
         Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L;
-        r.st[0].numSlots = 1; r.st[1].numSlots = 1; r.mix[0].out = outMix; r.mix[1].source = 0;
+        r.st[0].numSlots = 1; r.st[1].numSlots = 1; r.mix[0].out = outMix; r.mix[1].from = fromSource (0);
         r.run (L, R, [] (int lane, float* l, float* rr, int n) { if (lane == 1) for (int i = 0; i < n; ++i) { l[i] *= 0.5f; rr[i] *= 0.5f; } });
         float e = 0; for (size_t i = 256; i < L.size(); ++i) e = std::max (e, std::abs (L[i] - 1.5f * L0[i]));
         CHECK (e < 1e-4f, "wet / dry (%g)", e);
@@ -144,10 +144,10 @@ int main()
         Rig r; for (int i = 0; i < 3; ++i) r.st[i].numSlots = 1;
         r.st[0].latencyAll = r.st[0].latencyActive = 64;
         r.st[1].latencyAll = r.st[1].latencyActive = 100;
-        r.mix[1].source = 0; r.mix[2].source = 0;
+        r.mix[1].from = fromSource (0); r.mix[2].from = fromSource (0);
         const auto p = plan (r.st, r.mix);
         CHECK (p.latency == 164 && p.delay[1] == 0 && p.delay[2] == 100 && ! p.heard[0], "split plan: %d %d %d", p.latency, p.delay[1], p.delay[2]);
-        r.mix[3].source = 3; CHECK (plan (r.st, r.mix).source[3] == -1, "a lane cannot feed itself");
+        r.mix[3].from = fromLane (3); CHECK (plan (r.st, r.mix).source[3] == -2, "a lane cannot feed itself");
     }
     // an empty lane set to Mix is a dry path: dry + a lane at x2 = x3
     {
@@ -168,19 +168,115 @@ int main()
     {
         const auto& c = wspatch::config (k);
         Rig r;
-        for (int i = 0; i < kNumLanes; ++i) { r.st[i].numSlots = 1; r.mix[i].source = c.lane[i].source; r.mix[i].input = c.lane[i].input; r.mix[i].out = c.lane[i].out; r.mix[i].pan = c.lane[i].pan; }
+        for (int i = 0; i < kNumLanes; ++i) { r.st[i].numSlots = 1; r.mix[i].from = c.lane[i].from; r.mix[i].postFader = c.lane[i].postFader; r.mix[i].input = c.lane[i].input; r.mix[i].out = c.lane[i].out; r.mix[i].pan = c.lane[i].pan; }
         const auto p = plan (r.st, r.mix);
         bool heard = false;
-        for (int i = 0; i < kNumLanes; ++i) { CHECK (c.lane[i].source < i, "%s: lane %d source", c.name, i); heard = heard || p.heard[i]; }
+        for (int i = 0; i < kNumLanes; ++i) { CHECK ((c.lane[i].from >> (i + 1)) == 0 && c.lane[i].from != 0, "%s: lane %d cables", c.name, i); heard = heard || p.heard[i]; }
         CHECK (heard, "%s: nothing heard", c.name);
     }
     {
         Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L, R0 = R;
         const auto& c = wspatch::config (2);
-        for (int i = 0; i < 2; ++i) { r.st[i].numSlots = 1; r.mix[i].source = c.lane[i].source; r.mix[i].input = c.lane[i].input; r.mix[i].pan = c.lane[i].pan; }
+        for (int i = 0; i < 2; ++i) { r.st[i].numSlots = 1; r.mix[i].from = c.lane[i].from; r.mix[i].postFader = c.lane[i].postFader; r.mix[i].input = c.lane[i].input; r.mix[i].pan = c.lane[i].pan; }
         r.run (L, R, [] (int, float*, float*, int) {});
         float e = 0; for (size_t i = 256; i < L.size(); ++i) e = std::max (e, std::max (std::abs (L[i] - L0[i]), std::abs (R[i] - R0[i])));
         CHECK (e < 1e-6f, "L / R captures routing passes each side only through its own lane (%g)", e);
+    }
+
+    // the phase-match meter: two lanes in phase read +1, inverted -1; manual align of a lane delays it (uncompensated)
+    {
+        Rig r; std::vector<float> L, R; signal (L, R);
+        r.st[0].numSlots = 1; r.st[1].numSlots = 1;
+        r.run (L, R, [] (int, float*, float*, int) {});
+        CHECK (r.mem[0].correlation() > 0.97f && r.mem[1].correlation() > 0.97f, "in phase: %.3f", r.mem[0].correlation());
+        Rig q; signal (L, R);
+        q.st[0].numSlots = 1; q.st[1].numSlots = 1; q.mix[1].invert = true; q.mix[1].levelDb = -6.0f;
+        q.run (L, R, [] (int, float*, float*, int) {});
+        CHECK (q.mem[1].correlation() < -0.97f, "inverted lane: %.3f", q.mem[1].correlation());
+        Rig a; std::vector<float> L2 (4096, 0.0f), R2 (4096, 0.0f);
+        L2[300] = R2[300] = 1.0f;
+        a.st[0].numSlots = 1; a.mix[0].alignSamples = 37;
+        a.run (L2, R2, [] (int, float*, float*, int) {});
+        CHECK (L2[337] == 1.0f && L2[300] == 0.0f, "lane align 37 samples");
+        CHECK (plan (a.st, a.mix).latency == 0, "lane align is not compensated");
+    }
+
+    // --- cables, sums and post-fader sends ---
+    // B and C both into D: summed, and lined up when B has more latency than C
+    {
+        Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L;
+        for (int i = 0; i < 4; ++i) r.st[i].numSlots = 1;
+        r.st[1].latencyAll = r.st[1].latencyActive = 50;
+        r.mix[1].from = fromLane (0); r.mix[2].from = fromLane (0); r.mix[3].from = fromLane (1) | fromLane (2);
+        const auto p = plan (r.st, r.mix);
+        CHECK (p.feedDelay[3][3] == 50 && p.feedDelay[3][2] == 0 && p.latency == 50 && p.heard[3] && ! p.heard[1] && ! p.heard[2] && ! p.heard[0],
+               "sum plan: C waits %d, latency %d", p.feedDelay[3][3], p.latency);
+        std::vector<float> d0 (50, 0.0f), d1 (50, 0.0f);
+        r.run (L, R, [&] (int lane, float* l, float* rr, int n)
+        {
+            if (lane != 1) return;
+            auto delay = [] (std::vector<float>& d, float* x, int n)
+            { for (int i = 0; i < n; ++i) { const float y = d.front(); d.erase (d.begin()); d.push_back (x[i]); x[i] = y; } };
+            delay (d0, l, n); delay (d1, rr, n);
+        });
+        float e = 0; for (size_t i = 512; i < L.size(); ++i) e = std::max (e, std::abs (L[i] - 2 * L0[i - 50]));
+        std::printf ("B + C into D: largest error %.2g (summed and lined up)\n", e);
+        CHECK (e < 1e-4f, "B + C into D (%g)", e);
+    }
+    // post-fader sends keep the split's pan: B (hard left, x1) and C (hard right, -6 dB) into D
+    {
+        Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L, R0 = R;
+        r.st[0].numSlots = 1; r.st[3].numSlots = 1;                              // B and C empty: level / pan stages
+        r.mix[0].out = outSend;
+        r.mix[1].from = fromLane (0); r.mix[1].postFader = true; r.mix[1].pan = -1.0f; r.mix[1].out = outSend;
+        r.mix[2].from = fromLane (0); r.mix[2].postFader = true; r.mix[2].pan = 1.0f; r.mix[2].levelDb = -6.0206f; r.mix[2].out = outSend;
+        r.mix[3].from = fromLane (1) | fromLane (2);
+        const auto p = plan (r.st, r.mix);
+        CHECK (p.plays[1] && p.plays[2] && p.heard[3] && ! p.heard[1] && ! p.heard[2], "empty post-fader lanes play");
+        r.run (L, R, [] (int, float*, float*, int) {});
+        float e = 0; for (size_t i = 512; i < L.size(); ++i) e = std::max (e, std::max (std::abs (L[i] - L0[i]), std::abs (R[i] - 0.5f * R0[i])));
+        CHECK (e < 1e-4f, "post-fader split keeps its pan (%g)", e);
+        // muting B silences its post-fader send
+        Rig m; signal (L, R);
+        for (int i = 0; i < 4; ++i) { m.st[i] = r.st[i]; m.mix[i] = r.mix[i]; }
+        m.st[1].mute = true;
+        m.run (L, R, [] (int, float*, float*, int) {});
+        float pk = 0; for (size_t i = 512; i < L.size(); ++i) pk = std::max (pk, std::abs (L[i]));
+        CHECK (pk < 1e-5f, "muted post-fader send (%g)", pk);
+    }
+    // pre-fader sends ignore the fader (as before)
+    {
+        Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L;
+        r.st[0].numSlots = 1; r.st[1].numSlots = 1; r.mix[0].levelDb = -60.0f; r.mix[1].from = fromLane (0);
+        r.run (L, R, [] (int, float*, float*, int) {});
+        float e = 0; for (size_t i = 256; i < L.size(); ++i) e = std::max (e, std::abs (L[i] - L0[i]));
+        CHECK (e < 1e-5f, "pre-fader send (%g)", e);
+    }
+    // a disconnected lane is silent; the input and a lane can be summed into one lane
+    {
+        Rig r; std::vector<float> L, R; signal (L, R);
+        r.st[0].numSlots = 1; r.mix[0].from = 0;
+        r.run (L, R, [] (int, float*, float*, int) {});
+        float pk = 0; for (size_t i = 256; i < L.size(); ++i) pk = std::max (pk, std::abs (L[i]));
+        CHECK (pk < 1e-6f && plan (r.st, r.mix).source[0] == -2, "disconnected lane (%g)", pk);
+        Rig q; signal (L, R); auto L0 = L;
+        q.st[0].numSlots = 1; q.st[1].numSlots = 1; q.mix[0].out = outSend; q.mix[1].from = kFromInput | fromLane (0);
+        q.run (L, R, [] (int lane, float* l, float* rr, int n) { if (lane == 0) for (int i = 0; i < n; ++i) { l[i] *= 2; rr[i] *= 2; } });
+        float e = 0; for (size_t i = 256; i < L.size(); ++i) e = std::max (e, std::abs (L[i] - 3 * L0[i]));
+        CHECK (e < 1e-4f, "input + lane A into B (%g)", e);
+    }
+    // the split routing: A on input 1, B and C post-fader L64 / R64, summed into D
+    {
+        int k = wspatch::kNumConfigs - 1;
+        const auto& c = wspatch::config (k);
+        Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L;
+        r.st[0].numSlots = 1; r.st[3].numSlots = 1;
+        for (int i = 0; i < kNumLanes; ++i) { r.mix[i].from = c.lane[i].from; r.mix[i].input = c.lane[i].input; r.mix[i].out = c.lane[i].out; r.mix[i].pan = c.lane[i].pan; r.mix[i].postFader = c.lane[i].postFader; }
+        const auto p = plan (r.st, r.mix);
+        CHECK (p.heard[3] && ! p.heard[0] && ! p.heard[1] && ! p.heard[2], "%s: only D heard", c.name);
+        r.run (L, R, [] (int, float*, float*, int) {});
+        float e = 0; for (size_t i = 256; i < L.size(); ++i) e = std::max (e, std::max (std::abs (L[i] - 1.36f * L0[i]), std::abs (R[i] - 1.36f * L0[i])));
+        CHECK (e < 1e-4f, "%s: input 1 through both halves (%g)", c.name, e);
     }
 
     std::printf (failures == 0 ? "All lane checks passed\n" : "Some lane checks failed\n");

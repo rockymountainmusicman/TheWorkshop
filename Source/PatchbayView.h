@@ -31,6 +31,10 @@ public:
     void refresh();                                       // after the routing or the chains changed
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;    // click a cable to disconnect it
+    void mouseMove (const juce::MouseEvent&) override;
+
+    static juce::String cablesText (unsigned from);       // "the input", "lane A + lane B", "nothing (disconnected)"
 
     std::function<void (int chain)> onEditChain;          // show that chain's effects in the list
     std::function<void (int fromChain, int from, int toChain, bool copy)> onSlotDropped;
@@ -43,6 +47,7 @@ private:
         void paint (juce::Graphics&) override;
         void resized() override;
         void sync();
+        void tick();                             // meters
 
         bool isInterestedInDragSource (const SourceDetails& d) override { int c, i; return wsdrag::parse (d.description, c, i); }
         void itemDragEnter (const SourceDetails&) override { hover = true; repaint(); }
@@ -57,9 +62,15 @@ private:
         PatchbayView& owner;
         const int lane;
         bool hover = false;
-        juce::ComboBox sourceBox, inputBox, outBox;
-        juce::Slider level, pan;
-        juce::Label levelL, panL;
+        void showPatchMenu();
+        juce::TextButton patchBtn;               // the lane's cables in, its sends out, and the mix
+        juce::ComboBox inputBox, outBox;
+        juce::TextButton post { "POST" };
+        juce::Slider level, pan, align;
+        juce::Label levelL, panL, alignL;
+        float meterDb = -60.0f, corr = 0.0f;
+        bool corrValid = false;
+        juce::Rectangle<int> meterArea, phaseArea;
         juce::TextButton mute { "M" }, solo { "S" }, invert { juce::CharPointer_UTF8 ("\xc3\x98") }, edit { "Edit" };
         friend class PatchbayView;
     };
@@ -67,6 +78,13 @@ private:
     void timerCallback() override;
     void showConfigMenu();
     juce::Rectangle<float> inputNode() const, mixNode() const, busNode() const, outNode() const;
+    void connect (int lane, int src, bool on);           // src -1 = the input, 0..3 = a lane
+    void setToMix (int lane, bool on);
+
+    struct CableHit { juce::Path path; int lane; int src; };   // src -1 = the input, 0..3 = a lane, -3 = the lane to the mix
+    std::vector<CableHit> cables;
+    int hitCable (juce::Point<float>) const;
+    int hoverCable = -1;
 
     WorkshopProcessor& processor;
     std::array<std::unique_ptr<LaneBox>, wslane::kNumLanes> boxes;
@@ -75,6 +93,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> busAtt;
     juce::Label hint;
     wslane::Plan plan;
+    int ticks = 0;
     juce::Rectangle<int> diagram;
     std::unique_ptr<juce::FileChooser> chooser;
 };

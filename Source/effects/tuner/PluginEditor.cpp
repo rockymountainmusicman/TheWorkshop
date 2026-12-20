@@ -30,8 +30,21 @@ TunerFxEditor::TunerFxEditor (TunerFxProcessor& p)
     reset.setTooltip ("Back to A = 440 Hz");
     for (auto* b : { &minus, &plus, &reset }) content.addAndMakeVisible (*b);
 
-    content.addAndMakeVisible (muteBox);
-    muteAtt = std::make_unique<BA> (processor.apvts, "mute", muteBox);
+    outLabel.setText ("OUTPUT", juce::dontSendNotification);
+    outLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
+    outLabel.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    content.addAndMakeVisible (outLabel);
+    thruBtn.setTooltip ("Keep hearing yourself while the tuner is on: the audio passes through untouched");
+    muteBtn.setTooltip ("Mute the output while the tuner is on (silent tuning, like a tuner pedal)");
+    for (auto* b : { &thruBtn, &muteBtn })
+    {
+        b->setClickingTogglesState (false);
+        b->setColour (juce::TextButton::buttonOnColourId, accent.darker (0.3f));
+        content.addAndMakeVisible (*b);
+    }
+    thruBtn.onClick = [this] { setMute (false); };
+    muteBtn.onClick = [this] { setMute (true); };
+    syncMute();
 
     addAndMakeVisible (content);
     setResizable (true, true);
@@ -47,6 +60,24 @@ TunerFxEditor::~TunerFxEditor()
     setLookAndFeel (nullptr);
 }
 
+void TunerFxEditor::setMute (bool m)
+{
+    if (auto* p = processor.apvts.getParameter ("mute"))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (m ? 1.0f : 0.0f);
+        p->endChangeGesture();
+    }
+    syncMute();
+}
+
+void TunerFxEditor::syncMute()
+{
+    const bool m = processor.apvts.getRawParameterValue ("mute")->load() > 0.5f;
+    thruBtn.setToggleState (! m, juce::dontSendNotification);
+    muteBtn.setToggleState (m, juce::dontSendNotification);
+}
+
 void TunerFxEditor::nudgeReference (float delta)
 {
     refSlider.setValue (juce::jlimit (tunefx::kRefMin, tunefx::kRefMax, (float) refSlider.getValue() + delta),
@@ -55,6 +86,7 @@ void TunerFxEditor::nudgeReference (float delta)
 
 void TunerFxEditor::timerCallback()
 {
+    syncMute();             // the host or a rig can change it too
     processor.copyLatest (samples.data(), (int) samples.size());
     const auto p = tunefx::detectPitch (samples.data(), (int) samples.size(), processor.getSampleRate());
 
@@ -164,5 +196,9 @@ void TunerFxEditor::resized()
     minus.setBounds (row.removeFromRight (36)); row.removeFromRight (10);
     refSlider.setBounds (row);
     area.removeFromTop (4);
-    muteBox.setBounds (area.removeFromTop (26));
+    auto outRow = area.removeFromTop (26);
+    outLabel.setBounds (outRow.removeFromLeft (64));
+    const int w = outRow.getWidth() / 2 - 3;
+    thruBtn.setBounds (outRow.removeFromLeft (w)); outRow.removeFromLeft (6);
+    muteBtn.setBounds (outRow);
 }

@@ -532,7 +532,7 @@ void WorkshopEditor::updateTabs()
         if (lane >= 0)
         {
             const auto& ln = processor.getLane (lane);
-            tip << ": " << (plan.source[lane] < 0 ? juce::String ("from the input") : juce::String ("from ") + wslane::laneName (plan.source[lane]))
+            tip << ": " << PatchbayView::cablesText (plan.from[lane])
                 << ", " << wslane::inputName (ln.input.load()) << ", " << (plan.heard[lane] ? "heard" : plan.plays[lane] ? "feeds other lanes" : "empty");
         }
         else tip << ": runs on the mix of the lanes";

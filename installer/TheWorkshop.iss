@@ -22,12 +22,16 @@ Name: "custom"; Description: "Custom installation"; Flags: iscustom
 [Components]
 Name: "vst3"; Description: "VST3 plugin"; Types: full custom; Flags: fixed
 Name: "standalone"; Description: "Standalone application"; Types: full
+Name: "tuner"; Description: "uFx Tuner (separate VST3 and standalone app)"; Types: full
 
 [Files]
 Source: "dist\VST3\The Workshop.vst3\*"; DestDir: "{commoncf64}\VST3\The Workshop.vst3"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: vst3
 Source: "dist\Scanner\TheWorkshopScanner.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: vst3
 Source: "dist\Scanner\TheWorkshopPackInstaller.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: vst3
 Source: "dist\Standalone\The Workshop.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: standalone
+Source: "dist\Tuner\VST3\uFx Tuner.vst3\*"; DestDir: "{commoncf64}\VST3\uFx Tuner.vst3"; Flags: recursesubdirs createallsubdirs ignoreversion skipifsourcedoesntexist; Components: tuner
+Source: "dist\Tuner\Standalone\uFx Tuner.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: tuner
 
 [Icons]
 Name: "{autoprograms}\The Workshop"; Filename: "{app}\The Workshop.exe"; Components: standalone
+Name: "{autoprograms}\uFx Tuner"; Filename: "{app}\uFx Tuner.exe"; Components: tuner

@@ -33,10 +33,16 @@ public:
         std::atomic<int>   input { wslane::both };
         std::atomic<float> levelDb { 0.0f }, pan { 0.0f };
         std::atomic<bool>  mute { false }, solo { false }, invert { false };
-        std::atomic<int>   source { -1 };          // TheVirtualPatchbay: -1 = the input, 0..2 = an earlier lane
+        std::atomic<unsigned> from { wslane::kFromInput };   // TheVirtualPatchbay cables in: bit 0 = the input, 1 + k = lane k
+        std::atomic<bool>  postFader { false };    // its sends to later lanes carry its level, pan, polarity and mute
         std::atomic<int>   out { wslane::outAuto };
-        void setDefaults() { input = wslane::both; levelDb = 0.0f; pan = 0.0f; mute = false; solo = false; invert = false; source = -1; out = wslane::outAuto; }
-        wslane::Mix mix() const { return { input.load(), levelDb.load(), pan.load(), invert.load(), source.load(), out.load() }; }
+        std::atomic<float> alignMs { 0.0f };       // manual time align of the whole lane, 0 .. 20 ms (not compensated)
+        void setDefaults() { input = wslane::both; levelDb = 0.0f; pan = 0.0f; mute = false; solo = false; invert = false; from = wslane::kFromInput; postFader = false; out = wslane::outAuto; alignMs = 0.0f; }
+
+        // meters for the patchbay (audio thread writes, editor reads)
+        std::atomic<float> peak { 0.0f }, correlation { 0.0f };
+        std::atomic<bool>  hasRest { false };      // other lanes are heard, so the correlation means something
+        wslane::Mix mix() const { return { input.load(), levelDb.load(), pan.load(), invert.load(), from.load(), out.load(), 0, postFader.load() }; }
     };
     Lane& getLane (int lane) { return lanes[(size_t) juce::jlimit (0, wslane::kNumLanes - 1, lane)]; }
 

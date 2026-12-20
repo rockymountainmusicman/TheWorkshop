@@ -137,6 +137,38 @@ target_link_libraries(TheWorkshop
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
+# The Tuner on its own: "uFx Tuner", VST3 and standalone app (the same code as the Tuner inside The Workshop).
+juce_add_plugin(uFxTuner
+    COMPANY_NAME "uFx"
+    PLUGIN_MANUFACTURER_CODE uFx1
+    PLUGIN_CODE Tunr
+    FORMATS VST3 Standalone
+    PRODUCT_NAME "uFx Tuner"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    VST3_CATEGORIES Fx Tools
+    ${WS_ICON_ARGS})
+
+target_sources(uFxTuner PRIVATE
+    Source/standalone/TunerPlugin.cpp
+    Source/effects/tuner/PluginProcessor.cpp
+    Source/effects/tuner/PluginEditor.cpp)
+
+target_compile_definitions(uFxTuner PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0)
+
+target_link_libraries(uFxTuner
+    PRIVATE
+        juce::juce_audio_utils
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
 # Helper program that scans ONE VST3 file at a time, so a plugin that crashes or hangs while being scanned cannot take
 # The Workshop down with it (the helper is killed after 60 seconds and the plugin is dropped from the list).
 juce_add_gui_app(TheWorkshopScanner PRODUCT_NAME "TheWorkshopScanner" COMPANY_NAME "uFx")

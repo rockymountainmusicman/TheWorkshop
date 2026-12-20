@@ -267,6 +267,7 @@ void WorkshopProcessor::runChains (juce::AudioBuffer<float>& b)
     for (int i = 0; i < wslane::kNumLanes; ++i)
     {
         mix[i] = lanes[(size_t) i].mix();
+        mix[i].alignSamples = wsroute::alignSamples (lanes[(size_t) i].alignMs.load(), sr);
         laneL[i] = laneBuffers.getWritePointer (2 * i);
         laneR[i] = laneBuffers.getWritePointer (2 * i + 1);
     }
@@ -278,6 +279,15 @@ void WorkshopProcessor::runChains (juce::AudioBuffer<float>& b)
                          juce::AudioBuffer<float> lb (p, 2, len);
                          runChain (laneChain (lane), lb, host);
                      });
+    for (int i = 0; i < wslane::kNumLanes; ++i)
+    {
+        auto& m = laneMemory[(size_t) i];
+        auto& ln = lanes[(size_t) i];
+        ln.peak.store (juce::jmax (ln.peak.load(), m.peak));
+        m.peak = 0.0f;
+        ln.correlation.store (m.correlation());
+        ln.hasRest.store (m.hasRest);
+    }
 
     // the stereo bus, kept at the same latency whether its effects run or not
     const bool busOn = apvts.getRawParameterValue ("buson")->load() > 0.5f;
@@ -860,8 +870,15 @@ std::unique_ptr<juce::XmlElement> WorkshopProcessor::buildStateXml (bool forRigF
         e->setAttribute ("mute", ln.mute.load() ? 1 : 0);
         e->setAttribute ("solo", ln.solo.load() ? 1 : 0);
         e->setAttribute ("invert", ln.invert.load() ? 1 : 0);
-        e->setAttribute ("source", ln.source.load());
+        e->setAttribute ("from", (int) ln.from.load());
+        e->setAttribute ("post", ln.postFader.load() ? 1 : 0);
+        {   // older versions read one source: the first lane cable, else the input
+            int src = -1;
+            for (int k = 0; k < i; ++k) if (wslane::feedsFrom (ln.from.load(), k)) { src = k; break; }
+            e->setAttribute ("source", src);
+        }
         e->setAttribute ("out", ln.out.load());
+        e->setAttribute ("alignMs", (double) ln.alignMs.load());
     }
 
     juce::StringArray embedded;
@@ -988,8 +1005,11 @@ void WorkshopProcessor::handleAsyncUpdate()
         ln.mute = e->getIntAttribute ("mute", 0) != 0;
         ln.solo = e->getIntAttribute ("solo", 0) != 0;
         ln.invert = e->getIntAttribute ("invert", 0) != 0;
-        ln.source = juce::jlimit (-1, i - 1, e->getIntAttribute ("source", -1));
+        ln.from = e->hasAttribute ("from") ? ((unsigned) e->getIntAttribute ("from", 1) & ((2u << i) - 1u))
+                                           : wslane::fromSource (juce::jlimit (-1, i - 1, e->getIntAttribute ("source", -1)));
+        ln.postFader = e->getIntAttribute ("post", 0) != 0;
         ln.out = juce::jlimit (0, wslane::kNumOuts - 1, e->getIntAttribute ("out", wslane::outAuto));
+        ln.alignMs = juce::jlimit (0.0f, wsroute::kMaxAlignMs, (float) e->getDoubleAttribute ("alignMs", 0.0));
     }
 
     if (auto* p = xml->getChildByName (apvts.state.getType().toString()))
@@ -1049,7 +1069,8 @@ void WorkshopProcessor::applyConfig (int index)
     for (int i = 0; i < wslane::kNumLanes; ++i)
     {
         auto& ln = lanes[(size_t) i];
-        ln.source = c.lane[i].source;
+        ln.from = c.lane[i].from;
+        ln.postFader = c.lane[i].postFader;
         ln.input = c.lane[i].input;
         ln.out = c.lane[i].out;
         ln.pan = c.lane[i].pan;
@@ -1080,8 +1101,15 @@ bool WorkshopProcessor::savePatchFile (const juce::File& f) const
         e->setAttribute ("mute", ln.mute.load() ? 1 : 0);
         e->setAttribute ("solo", ln.solo.load() ? 1 : 0);
         e->setAttribute ("invert", ln.invert.load() ? 1 : 0);
-        e->setAttribute ("source", ln.source.load());
+        e->setAttribute ("from", (int) ln.from.load());
+        e->setAttribute ("post", ln.postFader.load() ? 1 : 0);
+        {   // older versions read one source: the first lane cable, else the input
+            int src = -1;
+            for (int k = 0; k < i; ++k) if (wslane::feedsFrom (ln.from.load(), k)) { src = k; break; }
+            e->setAttribute ("source", src);
+        }
         e->setAttribute ("out", ln.out.load());
+        e->setAttribute ("alignMs", (double) ln.alignMs.load());
     }
     return root.writeTo (f);
 }
@@ -1101,8 +1129,11 @@ bool WorkshopProcessor::loadPatchFile (const juce::File& f)
         ln.mute = e->getIntAttribute ("mute", 0) != 0;
         ln.solo = e->getIntAttribute ("solo", 0) != 0;
         ln.invert = e->getIntAttribute ("invert", 0) != 0;
-        ln.source = juce::jlimit (-1, i - 1, e->getIntAttribute ("source", -1));
+        ln.from = e->hasAttribute ("from") ? ((unsigned) e->getIntAttribute ("from", 1) & ((2u << i) - 1u))
+                                           : wslane::fromSource (juce::jlimit (-1, i - 1, e->getIntAttribute ("source", -1)));
+        ln.postFader = e->getIntAttribute ("post", 0) != 0;
         ln.out = juce::jlimit (0, wslane::kNumOuts - 1, e->getIntAttribute ("out", wslane::outAuto));
+        ln.alignMs = juce::jlimit (0.0f, wsroute::kMaxAlignMs, (float) e->getDoubleAttribute ("alignMs", 0.0));
     }
     if (auto* p = apvts.getParameter ("buson"))
         p->setValueNotifyingHost (xml->getIntAttribute ("buson", 1) != 0 ? 1.0f : 0.0f);
