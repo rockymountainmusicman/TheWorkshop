@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Vst3Picker.h"
+#include "PatchbayView.h"
 #include <map>
 
 // Simple horizontal peak meter, -60 .. +6 dB.
@@ -76,13 +77,26 @@ private:
 };
 
 // One line of the chain list: effect name, on/off, move up/down, remove.
+// Rows can be dragged: within the list to reorder, onto a lane tab or a patchbay lane to move (hold Ctrl to copy).
 class SlotRow : public juce::Component
 {
 public:
     SlotRow (int number, const juce::String& name, bool selected, bool bypassed, bool isPlugin = false);
     void paint (juce::Graphics&) override;
     void resized() override;
-    void mouseDown (const juce::MouseEvent&) override { if (onSelect) onSelect(); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu()) { if (onMenu) onMenu(); return; }
+        if (onSelect) onSelect();
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu() || e.getDistanceFromDragStart() < 8) return;
+        if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor (this))
+            if (! c->isDragAndDropActive()) c->startDragging (wsdrag::make (dragChain, dragIndex), this);
+    }
+    void setDragInfo (int chain, int index) { dragChain = chain; dragIndex = index; }
+    std::function<void()> onMenu;
     void setSelected (bool s) { if (s != selected) { selected = s; repaint(); } }
     void setTag (const juce::String& t) { if (t != tag) { tag = t; repaint(); } }   // L / R / M, plus the pan when it is not centred
 
@@ -90,13 +104,66 @@ public:
     std::function<void (bool)> onBypass;
 
 private:
-    int number;
+    int number, dragChain = 0, dragIndex = 0;
     juce::String name, tag;
     bool selected, plugin = false;
     juce::TextButton power { "On" }, up { "Up" }, down { "Dn" }, remove { "X" };
 };
 
+// A chain tab (Lane A..D, Stereo bus) that takes dropped effects.
+class LaneTab : public juce::TextButton, public juce::DragAndDropTarget
+{
+public:
+    explicit LaneTab (int c) : chain (c) {}
+    const int chain;
+    std::function<void (int fromChain, int from, bool copy)> onDrop;
+    bool isInterestedInDragSource (const SourceDetails& d) override { int c, i; return wsdrag::parse (d.description, c, i); }
+    void itemDragEnter (const SourceDetails&) override { hover = true; repaint(); }
+    void itemDragExit (const SourceDetails&) override { hover = false; repaint(); }
+    void itemDropped (const SourceDetails& d) override
+    {
+        hover = false; repaint();
+        int c, i;
+        if (wsdrag::parse (d.description, c, i) && onDrop) onDrop (c, i, wsdrag::copyModifier());
+    }
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (! hover) return;
+        g.setColour (juce::Colours::white.withAlpha (0.8f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 4.0f, 2.0f);
+    }
+private:
+    bool hover = false;
+};
+
+// The chain list's holder: a drop between rows puts the effect there.
+class RowsHolder : public juce::Component, public juce::DragAndDropTarget
+{
+public:
+    int rowPitch = 50;
+    std::function<void (int fromChain, int from, int insertAt, bool copy)> onDrop;
+    bool isInterestedInDragSource (const SourceDetails& d) override { int c, i; return wsdrag::parse (d.description, c, i); }
+    void itemDragMove (const SourceDetails& d) override { insertAt = juce::jmax (0, (d.localPosition.y + rowPitch / 2) / rowPitch); repaint(); }
+    void itemDragExit (const SourceDetails&) override { insertAt = -1; repaint(); }
+    void itemDropped (const SourceDetails& d) override
+    {
+        const int at = juce::jmax (0, (d.localPosition.y + rowPitch / 2) / rowPitch);
+        insertAt = -1; repaint();
+        int c, i;
+        if (wsdrag::parse (d.description, c, i) && onDrop) onDrop (c, i, at, wsdrag::copyModifier());
+    }
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (insertAt < 0) return;
+        g.setColour (juce::Colour (0xfff0a030));
+        g.fillRoundedRectangle (0.0f, (float) (insertAt * rowPitch) - 3.0f, (float) getWidth(), 3.0f, 1.5f);
+    }
+private:
+    int insertAt = -1;
+};
+
 class WorkshopEditor : public juce::AudioProcessorEditor,
+                       public juce::DragAndDropContainer,
                        private juce::ChangeListener,
                        private juce::Timer
 {
@@ -135,6 +202,10 @@ private:
     int  chain() const { return processor.selectedChain; }
     void selectChain (int);
     void layout();
+    void moveOrCopy (int fromChain, int from, int toChain, int insertAt, bool copy);   // insertAt -1 = at the end
+    void showRowMenu (int index);
+    void setPatchbayShown (bool);
+    void updateTabs();
     juce::AffineTransform contentTransform() const;
     void setupStripSlider (juce::Slider&, juce::Label&, const juce::String& title, const juce::String& suffix);
 
@@ -144,10 +215,13 @@ private:
     static constexpr int baseW = 1400, baseH = 910;
 
     juce::Viewport viewport;
-    juce::Component rowsHolder;
+    RowsHolder rowsHolder;
     std::vector<std::unique_ptr<SlotRow>> rows;
 
-    juce::TextButton mainTab { "Main chain" }, busTab { "Stereo bus" };
+    std::array<std::unique_ptr<LaneTab>, WorkshopProcessor::kNumChains> tabs;     // in display order: A, B, C, D, Bus
+    juce::TextButton patchBtn { "TheVirtualPatchbay" };
+    std::unique_ptr<PatchbayView> patchbay;
+    bool patchbayShown = false;
     juce::ToggleButton busOn { "Bus on" };
     juce::Label statusLabel;
     std::unique_ptr<BA> busAtt;
@@ -157,9 +231,10 @@ private:
                      rigsBtn { "Rigs" }, folderBtn { "Folder" }, packsBtn { "Packs" }, fullBtn { "Full page" };
 
     // side and pan of the selected slot
-    juce::Label sideLabel, panLabel;
+    juce::Label sideLabel, panLabel, alignLabel;
     juce::ComboBox sideBox;
-    juce::Slider panSlider;
+    juce::Slider panSlider, alignSlider;
+    juce::TextButton phaseBtn { juce::CharPointer_UTF8 ("\xc3\x98") };     // polarity of the selected slot
     juce::ComboBox inputBox;
     juce::Label inputLabel;
     juce::ToggleButton gateOn { "Gate" };

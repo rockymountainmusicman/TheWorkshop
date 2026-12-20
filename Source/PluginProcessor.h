@@ -4,16 +4,50 @@
 #include "EffectFactory.h"
 #include "dsp/InputGate.h"
 #include "dsp/SlotRouting.h"
+#include "dsp/LaneMix.h"
+#include "dsp/Patchbay.h"
+#include <array>
 
-// The Workshop: two chains - the main chain and a stereo bus that runs after it - each holding the built-in effects and/or hosted
-// VST3 plugins. Every built-in effect keeps its own controls and window.
+// The Workshop: four parallel lanes (A to D), each its own isolated chain fed from the input, mixed together into a stereo bus
+// that runs after them (see dsp/LaneMix.h). Every chain holds built-in effects and/or hosted VST3 plugins, and every built-in
+// effect keeps its own controls and window.
+//
+// Chain numbers (saved in rigs): 0 = lane A, 1 = stereo bus, 2 = lane B, 3 = lane C, 4 = lane D. Lane A and the bus keep the
+// numbers the main chain and the bus always had, so older rigs and sessions load unchanged.
 class WorkshopProcessor : public juce::AudioProcessor,
                           public juce::ChangeBroadcaster,
                           private juce::AsyncUpdater
 {
 public:
     static constexpr int kMaxSlots = 16;        // per chain
-    static constexpr int kNumChains = 2;        // 0 = main chain, 1 = stereo bus
+    static constexpr int kNumChains = 5;        // lanes A-D and the stereo bus (numbers above)
+    static constexpr int kBusChain = 1;
+    static constexpr int laneChain (int lane)   { return lane == 0 ? 0 : lane + 1; }          // lane 0..3 -> chain
+    static constexpr int laneOfChain (int c)    { return c == 0 ? 0 : (c == kBusChain ? -1 : c - 1); }   // -1 = the bus
+    static constexpr int kDisplayOrder[kNumChains] = { 0, 2, 3, 4, 1 };                       // A, B, C, D, Bus
+    static juce::String chainName (int c)       { return c == kBusChain ? juce::String ("Stereo bus") : juce::String (wslane::laneName (laneOfChain (c))); }
+
+    // a lane's mix settings (message thread writes, audio thread reads); saved with rigs and sessions
+    struct Lane
+    {
+        std::atomic<int>   input { wslane::both };
+        std::atomic<float> levelDb { 0.0f }, pan { 0.0f };
+        std::atomic<bool>  mute { false }, solo { false }, invert { false };
+        std::atomic<int>   source { -1 };          // TheVirtualPatchbay: -1 = the input, 0..2 = an earlier lane
+        std::atomic<int>   out { wslane::outAuto };
+        void setDefaults() { input = wslane::both; levelDb = 0.0f; pan = 0.0f; mute = false; solo = false; invert = false; source = -1; out = wslane::outAuto; }
+        wslane::Mix mix() const { return { input.load(), levelDb.load(), pan.load(), invert.load(), source.load(), out.load() }; }
+    };
+    Lane& getLane (int lane) { return lanes[(size_t) juce::jlimit (0, wslane::kNumLanes - 1, lane)]; }
+
+    // --- TheVirtualPatchbay ---
+    wslane::Plan currentPlan() const;                       // what plays and what is heard, for the patchbay view
+    void applyConfig (int index);                           // one of the ready-made routings (dsp/Patchbay.h)
+    static juce::File getPatchFolder();                     // AppData / The Workshop / Patchbay (saved routings)
+    bool savePatchFile (const juce::File&) const;           // the lanes' routing and mix, without the effects
+    bool loadPatchFile (const juce::File&);
+    void laneSettingsChanged() { updateLatency(); sendChangeMessage(); }   // after the editor changes a lane's source or out
+    juce::String chainSummary (int chain) const;            // "NAM > IR > TheDarkOne"
     static constexpr int kLoadTimeoutMs = 60000;
 
     struct Slot
@@ -28,9 +62,12 @@ public:
         // which side(s) the slot works on, and its pan (see dsp/SlotRouting.h); saved with rigs and sessions
         std::atomic<int>   side { wsroute::stereo };
         std::atomic<float> pan { 0.0f };          // -1 hard left .. +1 hard right
+        std::atomic<bool>  invert { false };      // polarity of the slot's output
+        std::atomic<float> alignMs { 0.0f };      // manual time align: delays the slot's output, 0 .. 20 ms
 
         // audio thread only
         wsroute::HoldDelay hold;                  // delays the untouched side by the slot's latency
+        wsroute::SlotAlign align;                 // time align and polarity
         wsroute::Gains lastGains;
         int lastSide = -1;
 
@@ -67,15 +104,20 @@ public:
 
     // --- chain editing (message thread only) ---
     int  addEffect (int chain, EffectType);                 // returns the new slot's index, or -1
-    void addVst3 (int chain, const juce::PluginDescription&, std::function<void (juce::String)> done);   // done ("") on success
+    void addVst3 (int chain, const juce::PluginDescription&, std::function<void (juce::String)> done,   // done ("") on success
+                  const juce::String& base64State = {}, int side = wsroute::stereo, float pan = 0.0f, bool bypassed = false);
     void removeSlot (int chain, int index);
     void moveSlot (int chain, int from, int to);
+    bool moveSlotTo (int fromChain, int from, int toChain, int toIndex);   // to another lane or the bus; -1 = at the end
+    void copySlotTo (int fromChain, int from, int toChain, std::function<void (juce::String)> done);   // a second instance, same settings
     void setSlotBypass (int chain, int index, bool bypassed);
     int  getNumSlots (int chain) const;
     Slot* getSlot (int chain, int index) const;             // message thread only
     juce::AudioProcessor* getSlotProcessor (int chain, int index) const;
     void setSlotSide (int chain, int index, int side);
     void setSlotPan (int chain, int index, float pan);      // -1 .. +1
+    void setSlotInvert (int chain, int index, bool inverted);
+    void setSlotAlign (int chain, int index, float ms);     // 0 .. 20 ms
 
     // --- folders ---
     static juce::File getRigFolder();                       // Documents / The Workshop (saved rigs)
@@ -123,6 +165,7 @@ private:
     void updateLatency();
     void runChains (juce::AudioBuffer<float>&);
     void processSlot (Slot&, juce::AudioBuffer<float>&);
+    void processSlotRouting (Slot&, juce::AudioBuffer<float>&);
 
     // plugin scan / load bookkeeping
     juce::File pluginDataFolder() const;
@@ -147,6 +190,12 @@ private:
     double sr = 44100.0;
     int block = 512;
     juce::AudioBuffer<float> scratch;             // a slot's input when it runs on one side or in mono
+    std::array<Lane, wslane::kNumLanes> lanes;
+    juce::AudioBuffer<float> laneBuffers;         // two channels per lane
+    std::unique_ptr<wslane::LaneMemory[]> laneMemory { new wslane::LaneMemory[wslane::kNumLanes] };
+    wslane::AlignDelay busAlignL, busAlignR;      // keeps the latency the same when bus effects are bypassed or the bus is off
+    void runChain (int chain, juce::AudioBuffer<float>&, juce::AudioPlayHead*);
+    int chainLatency (int chain, bool activeOnly) const;   // call with the lock held
     juce::SmoothedValue<float> masterSm;
     wsgate::InputGate gate;
     juce::MidiBuffer emptyMidi;

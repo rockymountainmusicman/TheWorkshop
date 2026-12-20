@@ -65,6 +65,10 @@ target_sources(TheWorkshop PRIVATE
     Source/Vst3Picker.h
     Source/dsp/InputGate.h
     Source/dsp/SlotRouting.h
+    Source/dsp/LaneMix.h
+    Source/dsp/Patchbay.h
+    Source/PatchbayView.cpp
+    Source/PatchbayView.h
     Source/pack/PackFormat.h
     Source/PackDialog.h
     Source/effects/nam/PluginProcessor.cpp
@@ -226,6 +230,10 @@ add_test(NAME WorkshopNewDspTest COMMAND WorkshopNewDspTest)
 add_executable(WorkshopRoutingTest tests/RoutingTest.cpp)
 target_include_directories(WorkshopRoutingTest PRIVATE Source)
 add_test(NAME WorkshopRoutingTest COMMAND WorkshopRoutingTest)
+
+add_executable(WorkshopLaneTest tests/LaneTest.cpp)
+target_include_directories(WorkshopLaneTest PRIVATE Source)
+add_test(NAME WorkshopLaneTest COMMAND WorkshopLaneTest)
 
 # the DSP tests that came with TheBulbs, TheWyde and TheMitch, TheG7's circuit test and The80s' program test
 foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer)

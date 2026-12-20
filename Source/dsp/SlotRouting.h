@@ -86,6 +86,47 @@ namespace wsroute
         int pos = 0;
     };
 
+    // Manual time align of a slot's output (0 .. 20 ms at up to 192 kHz), and its polarity. Memory is set aside once (message thread).
+    constexpr float kMaxAlignMs = 20.0f;
+
+    class SlotAlign
+    {
+    public:
+        static constexpr int kCapacity = 4096;       // 21 ms at 192 kHz
+
+        void prepare() { if (l.empty()) { l.assign ((size_t) kCapacity, 0.0f); r.assign ((size_t) kCapacity, 0.0f); } reset(); }
+        void reset()   { std::fill (l.begin(), l.end(), 0.0f); std::fill (r.begin(), r.end(), 0.0f); pos = 0; lastSign = 1.0f; }
+
+        // delay in samples; sign +1 or -1 (ramped over the block so the polarity switch does not click). doL / doR: which sides
+        void process (float* L, float* R, int n, int delay, float sign, bool doL, bool doR)
+        {
+            if (l.empty()) return;
+            delay = std::clamp (delay, 0, kCapacity - 1);
+            const float step = (sign - lastSign) / (float) std::max (1, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const float g = lastSign + step * (float) (i + 1);
+                int rd = pos - delay; if (rd < 0) rd += kCapacity;
+                if (doL) { l[(size_t) pos] = L[i]; L[i] = l[(size_t) rd] * g; }
+                if (doR) { r[(size_t) pos] = R[i]; R[i] = r[(size_t) rd] * g; }
+                if (++pos == kCapacity) pos = 0;
+            }
+            lastSign = sign;
+        }
+
+        bool idle (int delay, float sign) const { return delay <= 0 && sign > 0.0f && lastSign > 0.0f; }
+
+    private:
+        std::vector<float> l, r;
+        int pos = 0;
+        float lastSign = 1.0f;
+    };
+
+    inline int alignSamples (float ms, double sampleRate)
+    {
+        return (int) std::lround (std::clamp (ms, 0.0f, kMaxAlignMs) * 0.001 * sampleRate);
+    }
+
     // Applies gains that move smoothly from 'from' to 'to' over the block (no zipper noise when Pan is turned).
     inline void applyRamp (float* l, float* r, int n, Gains from, Gains to)
     {

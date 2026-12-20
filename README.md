@@ -1,6 +1,7 @@
 # The Workshop
 
-One program with a chain of nineteen effects, each with its own controls and window. Standalone app and VST3 (stereo out;
+One program with nineteen effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
+any way you like with **TheVirtualPatchbay**. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
 This is an independent design. It is not affiliated with or endorsed by any hardware or software maker.
@@ -61,7 +62,38 @@ Every slot - built-in effect, NAM Input, The Sculptor's IRs, or a hosted VST3 - 
 * **Mono to pan**: both sides are summed to mono, run through the slot, and placed with **Pan** (constant power: centre is unity on
   both sides, a hard pan is +3 dB on one side so the loudness stays the same).
 
-The chain list shows **L**, **R** or **M** and the pan (for example *M R30*) next to each slot. Side and Pan are saved with rigs and sessions.
+* **Ø** (polarity): flips the instance's output. **ALIGN**: delays the instance's output by 0 to 20 ms, shown in ms and samples (type
+  *1.2* for ms or *58 smp* for samples, double-click for 0). It is deliberately not compensated, so you can slide one capture, mic or
+  path against another until they line up; together with Ø it is how you check and fix phase between L / R captures and parallel lanes.
+
+The chain list shows **L**, **R** or **M**, the pan, Ø and the align (for example *M R30 Ø +0.35*) next to each slot. Side, Pan, Ø and
+Align are saved with rigs and sessions and come along when an instance is copied.
+
+Side and Pan work inside one chain. Because slots in a chain run one after another, a second panned slot hears what the first one did.
+To keep instances fully apart, put them in separate **lanes** (below).
+
+## Lanes and TheVirtualPatchbay (isolated signal paths)
+The chain list has five tabs: **A**, **B**, **C**, **D** (the four lanes) and **Bus**. Each lane is its own chain, and **nothing in one
+lane ever reaches another lane unless you patch it there**. The lanes are mixed, the mix goes through the stereo bus, then the master.
+* **Moving instances**: drag an effect from the list onto another position (reorder), onto a lane tab, or onto a lane in the patchbay.
+  Hold **Ctrl** while dropping to **copy** it instead (a second instance with the same settings, IR and NAM model). Right-click an effect
+  for **Move to** / **Copy to**.
+* **TheVirtualPatchbay** (button above the tabs) shows the whole signal path as cables: input, lanes, mix, bus, out. Every lane has:
+  * **Source**: *From input*, or *From lane A/B/C* (an earlier lane's output: series and splits).
+  * **Input side**: *Both in*, *Left in*, *Right in*, *Mono sum* (picked from the source).
+  * **Out**: *Auto* (heard unless a later lane takes it as its source), *Mix* (always heard; an **empty lane set to Mix is a dry
+    path**), *Send only* (feeds other lanes, not heard).
+  * **Level** (-inf to +12 dB), **Pan** (balance), **M**ute, **S**olo, **Ø** polarity, and **Edit** (show its effects in the list).
+* **Configurations** (patchbay menu): *Parallel*, *Series A > B > C > D*, *L / R captures* (A = left input played left, B = right input
+  played right), *L / R rigs in series*, *Wide double*, *Split after A*, *Wet / dry*, *Dry + effect sends*. **Save this routing...**
+  keeps your own in `AppData/Roaming/The Workshop/Patchbay` (*.wpatch*: the lanes' routing and mix, not the effects). The routing is
+  also saved with every rig and session.
+* **Delay compensation** is automatic: every heard lane is lined up with the most latent path to the mix (a lane fed from another
+  lane adds both latencies), counting bypassed effects too, so lanes never smear against each other and the latency the host sees does
+  not change when you bypass something or switch the bus off.
+* A lane with no effects is silent (unless its Out is *Mix*). An empty Workshop passes the input through as before.
+* Older rigs load unchanged: the old *main chain* is lane A, the bus is still the bus. (Rigs that use lanes B to D load in older
+  versions of The Workshop with those lanes' effects on the bus.)
 
 ## Packs (sharing rigs with other people)
 **Packs / Export pack** bundles rigs for other users: tick the rigs, give the pack a name, an author and notes, and choose where to save
@@ -96,8 +128,8 @@ The plugin is registered under the manufacturer name **uFx** (four-character plu
 `Wksp`). Hosts such as Pro Tools see the changed ID as a new plugin, so re-insert it in existing sessions.
 
 ## VST3 plugins and the stereo bus
-* **Two chains**: the **Main chain** and a **Stereo bus** (tabs at the top of the chain list). The bus runs after the main chain, on the
-  stereo mix, before the master level; **Bus on** switches it. Built-in effects and VST3 plugins can go in either.
+* **Lanes and bus**: four lanes and a **Stereo bus** (tabs at the top of the chain list; see *Lanes and TheVirtualPatchbay*). The bus
+  runs on the mix of the lanes, before the master level; **Bus on** switches it. Built-in effects and VST3 plugins can go anywhere.
 * **+ Add effect / VST3 plugin...** opens a searchable list of scanned plugins. **Scan for VST3 plugins** scans the standard VST3
   folders. Each file is examined by a helper program (`TheWorkshopScanner`, installed next to the app); a plugin that crashes or
   does not answer within **60 seconds** is dropped and remembered in `AppData/Roaming/The Workshop/VST3 Scan/scan-blacklist.txt`.
@@ -133,7 +165,8 @@ next to the app for **Export pack**.
 NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build time like JUCE.
 
 ## Layout
-`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/EffectFactory.*` lists the nineteen effects.
+`Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/dsp/LaneMix.h` is the lane engine (routing plan, delay
+compensation, mixing; tested in `tests/LaneTest.cpp`), `Source/dsp/Patchbay.h` the ready-made routings, `Source/PatchbayView.*` the view. `Source/EffectFactory.*` lists the nineteen effects.
 `Source/effects/<name>/` holds each effect exactly as it ships as a separate plugin (processor, editor, DSP).
 To add another effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
 two .cpp files in CMakeLists.txt. Remove the effect's own `createPluginFilter()` from its PluginProcessor.cpp.

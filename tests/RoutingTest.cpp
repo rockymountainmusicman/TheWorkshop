@@ -100,6 +100,25 @@ int main()
         CHECK (near (l[31], 0.0) && near (r[31], 0.5) && l[0] < 1.0f && l[0] > 0.9f, "pan ramp");
     }
 
+    // per-instance time align and polarity
+    {
+        wsroute::SlotAlign a; a.prepare();
+        std::vector<float> L (1000, 0.0f), R (1000, 0.0f);
+        L[10] = 1.0f; R[10] = 0.5f;
+        a.process (L.data(), R.data(), 1000, 0, 1.0f, true, true);
+        CHECK (L[10] == 1.0f && R[10] == 0.5f, "align 0 should pass");
+        wsroute::SlotAlign b; b.prepare();
+        std::vector<float> l2 (1000, 0.0f), r2 (1000, 0.0f);
+        l2[10] = 1.0f; r2[10] = 1.0f;
+        b.process (l2.data(), r2.data(), 500, 72, -1.0f, true, false);     // first block ramps the polarity
+        b.process (l2.data() + 500, r2.data() + 500, 500, 72, -1.0f, true, false);
+        CHECK (l2[10] == 0.0f && std::abs (l2[82] - (1.0f - 2.0f * 83.0f / 500.0f)) < 1e-5f && l2[81] == 0.0f && r2[10] == 1.0f, "72-sample align on the left only (%g %g)", l2[82], r2[10]);
+        std::vector<float> l3 (256, 1.0f), r3 (256, 1.0f);
+        b.process (l3.data(), r3.data(), 256, 0, -1.0f, true, true);
+        CHECK (l3[200] == -1.0f, "settled polarity flip");
+        CHECK (wsroute::alignSamples (1.5f, 48000.0) == 72 && wsroute::alignSamples (99.0f, 48000.0) == 960, "align samples");
+    }
+
     std::printf (failures == 0 ? "All routing checks passed\n" : "Some routing checks failed\n");
     return failures == 0 ? 0 : 1;
 }

@@ -91,16 +91,47 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     {
         const juce::ScopedLock sl (lock);
         scratch.setSize (2, block, false, true, false);
+        laneBuffers.setSize (2 * wslane::kNumLanes, block, false, true, false);
+        for (int i = 0; i < wslane::kNumLanes; ++i) laneMemory[(size_t) i].prepare();
+        busAlignL.prepare();
+        busAlignR.prepare();
         for (auto& chain : slots)
             for (auto& s : chain)
             {
                 s->proc->setPlayConfigDetails (s->mono ? 1 : 2, s->mono ? 1 : 2, sr, block);
                 s->proc->prepareToPlay (sr, block);
                 s->hold.prepare();
+                s->align.prepare();
                 s->lastSide = -1;
             }
     }
     updateLatency();
+}
+
+int WorkshopProcessor::chainLatency (int chain, bool activeOnly) const
+{
+    int total = 0;
+    for (auto& s : slots[chain])
+        if (s->proc != nullptr && ! (activeOnly && s->bypass.load())) total += s->proc->getLatencySamples();
+    return total;
+}
+
+namespace
+{
+    // what the lanes hold, for wslane::plan (lock held)
+    template <typename Slots, typename Lanes, typename LatencyFn>
+    void laneStates (const Slots& slots, const Lanes& lanes, LatencyFn&& latency, wslane::LaneState* out)
+    {
+        for (int i = 0; i < wslane::kNumLanes; ++i)
+        {
+            const int c = WorkshopProcessor::laneChain (i);
+            out[i].numSlots = (int) slots[c].size();
+            out[i].latencyAll = latency (c, false);
+            out[i].latencyActive = latency (c, true);
+            out[i].mute = lanes[(size_t) i].mute.load();
+            out[i].solo = lanes[(size_t) i].solo.load();
+        }
+    }
 }
 
 void WorkshopProcessor::updateLatency()
@@ -108,9 +139,11 @@ void WorkshopProcessor::updateLatency()
     int total = 0;
     {
         const juce::ScopedLock sl (lock);
-        for (auto& chain : slots)
-            for (auto& s : chain)
-                if (s->proc != nullptr) total += s->proc->getLatencySamples();
+        wslane::LaneState st[wslane::kNumLanes];
+        laneStates (slots, lanes, [this] (int c, bool a) { return chainLatency (c, a); }, st);
+        wslane::Mix mix[wslane::kNumLanes];
+        for (int i = 0; i < wslane::kNumLanes; ++i) mix[i] = lanes[(size_t) i].mix();
+        total = wslane::plan (st, mix).latency + chainLatency (kBusChain, false);    // the most latent path, then the bus
     }
     setLatencySamples (total);
 }
@@ -133,6 +166,19 @@ namespace
 }
 
 void WorkshopProcessor::processSlot (Slot& s, juce::AudioBuffer<float>& b)
+{
+    processSlotRouting (s, b);
+
+    // manual time align and polarity, on the side(s) the slot writes
+    const int delay = wsroute::alignSamples (s.alignMs.load(), sr);
+    const float sign = s.invert.load() ? -1.0f : 1.0f;
+    if (s.align.idle (delay, sign)) return;
+    const int side = s.side.load();
+    s.align.process (b.getWritePointer (0), b.getWritePointer (1), b.getNumSamples(), delay, sign,
+                     side != wsroute::rightOnly, side != wsroute::leftOnly);
+}
+
+void WorkshopProcessor::processSlotRouting (Slot& s, juce::AudioBuffer<float>& b)
 {
     const int n = b.getNumSamples();
     const int side = juce::jlimit (0, wsroute::kNumSides - 1, s.side.load());
@@ -193,23 +239,53 @@ void WorkshopProcessor::processSlot (Slot& s, juce::AudioBuffer<float>& b)
     }
 }
 
+void WorkshopProcessor::runChain (int chain, juce::AudioBuffer<float>& b, juce::AudioPlayHead* host)
+{
+    for (auto& s : slots[chain])
+    {
+        if (s->bypass.load()) continue;
+        s->proc->setPlayHead (host);              // the tremolo's tempo sync (and hosted plugins) need the host's tempo
+        processSlot (*s, b);
+    }
+}
+
 void WorkshopProcessor::runChains (juce::AudioBuffer<float>& b)
 {
     const juce::ScopedTryLock tl (lock);
-    if (! tl.isLocked()) return;                  // the chain is being edited: pass the audio through for this block
+    if (! tl.isLocked()) return;                  // a chain is being edited: pass the audio through for this block
 
-    const bool busOn = apvts.getRawParameterValue ("buson")->load() > 0.5f;
+    const int n = b.getNumSamples();
+    if (laneBuffers.getNumSamples() < n || laneBuffers.getNumChannels() < 2 * wslane::kNumLanes) return;   // not prepared
     auto* host = getPlayHead();
-    for (int c = 0; c < kNumChains; ++c)
+
+    // the lanes: each fed from the input, run on its own, delay-compensated and mixed
+    wslane::LaneState st[wslane::kNumLanes];
+    laneStates (slots, lanes, [this] (int c, bool a) { return chainLatency (c, a); }, st);
+    wslane::Mix mix[wslane::kNumLanes];
+    float* laneL[wslane::kNumLanes];
+    float* laneR[wslane::kNumLanes];
+    for (int i = 0; i < wslane::kNumLanes; ++i)
     {
-        if (c == 1 && ! busOn) break;
-        for (auto& s : slots[c])
-        {
-            if (s->bypass.load()) continue;
-            s->proc->setPlayHead (host);      // the tremolo's tempo sync (and hosted plugins) need the host's tempo
-            processSlot (*s, b);
-        }
+        mix[i] = lanes[(size_t) i].mix();
+        laneL[i] = laneBuffers.getWritePointer (2 * i);
+        laneR[i] = laneBuffers.getWritePointer (2 * i + 1);
     }
+    const auto plan = wslane::plan (st, mix);
+    wslane::process (plan, mix, laneMemory.get(), b.getWritePointer (0), b.getWritePointer (1), n, laneL, laneR,
+                     [this, host] (int lane, float* l, float* r, int len)
+                     {
+                         float* p[2] = { l, r };
+                         juce::AudioBuffer<float> lb (p, 2, len);
+                         runChain (laneChain (lane), lb, host);
+                     });
+
+    // the stereo bus, kept at the same latency whether its effects run or not
+    const bool busOn = apvts.getRawParameterValue ("buson")->load() > 0.5f;
+    const int busAll = chainLatency (kBusChain, false);
+    if (busOn) runChain (kBusChain, b, host);
+    const int busDelay = busAll - (busOn ? chainLatency (kBusChain, true) : 0);
+    busAlignL.process (b.getWritePointer (0), n, busDelay);
+    busAlignR.process (b.getWritePointer (1), n, busDelay);
 }
 
 void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -370,6 +446,7 @@ std::unique_ptr<WorkshopProcessor::Slot> WorkshopProcessor::makeSlot (EffectType
     }
     s->bypass = bypassed;
     s->hold.prepare();
+    s->align.prepare();
     s->proc->setPlayConfigDetails (2, 2, sr, block);
     s->proc->prepareToPlay (sr, block);
     return s;
@@ -412,6 +489,7 @@ std::unique_ptr<WorkshopProcessor::Slot> WorkshopProcessor::makeVst3Slot (std::u
     s->mono = mono;
     s->bypass = bypassed;
     s->hold.prepare();
+    s->align.prepare();
     inst->setPlayConfigDetails (mono ? 1 : 2, mono ? 1 : 2, sr, block);
     inst->prepareToPlay (sr, block);
     s->proc = std::move (inst);
@@ -436,7 +514,8 @@ int WorkshopProcessor::addEffect (int chain, EffectType t)
     return index;
 }
 
-void WorkshopProcessor::addVst3 (int chain, const juce::PluginDescription& d, std::function<void (juce::String)> done)
+void WorkshopProcessor::addVst3 (int chain, const juce::PluginDescription& d, std::function<void (juce::String)> done,
+                                 const juce::String& base64State, int side, float pan, bool bypassed)
 {
     chain = juce::jlimit (0, kNumChains - 1, chain);
     if (getNumSlots (chain) >= kMaxSlots) { done ("That chain is full"); return; }
@@ -447,7 +526,7 @@ void WorkshopProcessor::addVst3 (int chain, const juce::PluginDescription& d, st
 
     loadingMarker().replaceWithText (d.fileOrIdentifier);        // dead-man marker: removed again once the load ends
     formats.createPluginInstanceAsync (d, sr, block,
-        [this, life, token, d, chain, done] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String& err)
+        [this, life, token, d, chain, done, base64State, side, pan, bypassed] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String& err)
         {
             if (life.expired() || token->abandoned) return;      // too late: the instance is simply discarded
             token->finished = true;
@@ -455,8 +534,10 @@ void WorkshopProcessor::addVst3 (int chain, const juce::PluginDescription& d, st
 
             if (inst == nullptr) { done (err.isNotEmpty() ? err : "Could not load " + d.name); return; }
             juce::String problem;
-            auto s = makeVst3Slot (std::move (inst), d, nullptr, false, problem);
+            auto s = makeVst3Slot (std::move (inst), d, base64State.isNotEmpty() ? &base64State : nullptr, bypassed, problem);
             if (s == nullptr) { done (problem); return; }
+            s->side = juce::jlimit (0, wsroute::kNumSides - 1, side);
+            s->pan = juce::jlimit (-1.0f, 1.0f, pan);
 
             int index;
             {
@@ -510,6 +591,83 @@ void WorkshopProcessor::moveSlot (int chain, int from, int to)
     sendChangeMessage();
 }
 
+bool WorkshopProcessor::moveSlotTo (int fromChain, int from, int toChain, int toIndex)
+{
+    if (fromChain == toChain)
+    {
+        const int n = getNumSlots (fromChain);
+        moveSlot (fromChain, from, toIndex < 0 ? n - 1 : juce::jmin (toIndex, n - 1));
+        return true;
+    }
+    {
+        const juce::ScopedLock sl (lock);
+        if (! juce::isPositiveAndBelow (fromChain, kNumChains) || ! juce::isPositiveAndBelow (toChain, kNumChains)) return false;
+        auto& src = slots[fromChain];
+        auto& dst = slots[toChain];
+        if (! juce::isPositiveAndBelow (from, (int) src.size()) || (int) dst.size() >= kMaxSlots) return false;
+        auto s = std::move (src[(size_t) from]);
+        src.erase (src.begin() + from);
+        s->hold.reset();                          // it hears a different signal now
+        s->align.reset();
+        s->lastSide = -1;
+        s->proc->reset();
+        const int at = toIndex < 0 ? (int) dst.size() : juce::jlimit (0, (int) dst.size(), toIndex);
+        dst.insert (dst.begin() + at, std::move (s));
+    }
+    updateLatency();
+    sendChangeMessage();
+    return true;
+}
+
+void WorkshopProcessor::copySlotTo (int fromChain, int from, int toChain, std::function<void (juce::String)> done)
+{
+    auto* src = getSlot (fromChain, from);
+    if (src == nullptr || ! juce::isPositiveAndBelow (toChain, kNumChains)) { done ("Nothing to copy"); return; }
+    if (getNumSlots (toChain) >= kMaxSlots) { done (chainName (toChain) + " is full"); return; }
+
+    juce::MemoryBlock mb;
+    src->proc->getStateInformation (mb);
+    const auto state = mb.toBase64Encoding();
+    const int side = src->side.load();
+    const float pan = src->pan.load();
+    const bool byp = src->bypass.load();
+    const bool inv = src->invert.load();
+    const float alignMs = src->alignMs.load();
+
+    if (src->isVst3)
+    {
+        addVst3 (toChain, src->desc, [this, toChain, inv, alignMs, done = std::move (done)] (juce::String err)
+        {
+            if (err.isEmpty())                   // the copy is the chain's last slot
+                if (auto* c = getSlot (toChain, getNumSlots (toChain) - 1)) { c->invert = inv; c->alignMs = alignMs; }
+            done (err);
+        }, state, side, pan, byp);
+        return;
+    }
+
+    auto s = makeSlot (src->type, &state, byp);
+    if (s == nullptr) { done ("Could not copy " + src->name()); return; }
+    if (auto* from = dynamic_cast<AssetUser*> (src->proc.get()))        // the same IR / NAM model
+        if (auto* to = dynamic_cast<AssetUser*> (s->proc.get()))
+            if (from->getAssetFile().existsAsFile() && to->getAssetFile() != from->getAssetFile())
+                to->loadAssetFile (from->getAssetFile());
+    s->side = side;
+    s->pan = pan;
+    s->invert = inv;
+    s->alignMs = alignMs;
+    int index;
+    {
+        const juce::ScopedLock sl (lock);
+        slots[toChain].push_back (std::move (s));
+        index = (int) slots[toChain].size() - 1;
+    }
+    updateLatency();
+    selectedChain = toChain;
+    selectedSlot = index;
+    sendChangeMessage();
+    done ({});
+}
+
 void WorkshopProcessor::setSlotBypass (int chain, int index, bool bypassed)
 {
     if (auto* s = getSlot (chain, index)) s->bypass = bypassed;
@@ -518,6 +676,16 @@ void WorkshopProcessor::setSlotBypass (int chain, int index, bool bypassed)
 void WorkshopProcessor::setSlotSide (int chain, int index, int side)
 {
     if (auto* s = getSlot (chain, index)) s->side = juce::jlimit (0, wsroute::kNumSides - 1, side);
+}
+
+void WorkshopProcessor::setSlotInvert (int chain, int index, bool inverted)
+{
+    if (auto* s = getSlot (chain, index)) s->invert = inverted;
+}
+
+void WorkshopProcessor::setSlotAlign (int chain, int index, float ms)
+{
+    if (auto* s = getSlot (chain, index)) s->alignMs = juce::jlimit (0.0f, wsroute::kMaxAlignMs, ms);
 }
 
 void WorkshopProcessor::setSlotPan (int chain, int index, float pan)
@@ -681,6 +849,21 @@ std::unique_ptr<juce::XmlElement> WorkshopProcessor::buildStateXml (bool forRigF
     if (auto params = apvts.copyState().createXml())
         root->addChildElement (params.release());
 
+    for (int i = 0; i < wslane::kNumLanes; ++i)
+    {
+        const auto& ln = lanes[(size_t) i];
+        auto* e = root->createNewChildElement ("Lane");
+        e->setAttribute ("index", i);
+        e->setAttribute ("input", ln.input.load());
+        e->setAttribute ("level", (double) ln.levelDb.load());
+        e->setAttribute ("pan", (double) ln.pan.load());
+        e->setAttribute ("mute", ln.mute.load() ? 1 : 0);
+        e->setAttribute ("solo", ln.solo.load() ? 1 : 0);
+        e->setAttribute ("invert", ln.invert.load() ? 1 : 0);
+        e->setAttribute ("source", ln.source.load());
+        e->setAttribute ("out", ln.out.load());
+    }
+
     juce::StringArray embedded;
     const juce::ScopedLock sl (lock);
     for (int c = 0; c < kNumChains; ++c)
@@ -692,6 +875,8 @@ std::unique_ptr<juce::XmlElement> WorkshopProcessor::buildStateXml (bool forRigF
             e->setAttribute ("bypass", s->bypass.load() ? 1 : 0);
             e->setAttribute ("side", s->side.load());
             e->setAttribute ("pan", (double) s->pan.load());
+            e->setAttribute ("invert", s->invert.load() ? 1 : 0);
+            e->setAttribute ("alignMs", (double) s->alignMs.load());
             juce::MemoryBlock mb;
             s->proc->getStateInformation (mb);
             e->setAttribute ("state", mb.toBase64Encoding());
@@ -776,6 +961,8 @@ void WorkshopProcessor::handleAsyncUpdate()
         }
         s->side = juce::jlimit (0, wsroute::kNumSides - 1, e->getIntAttribute ("side", wsroute::stereo));
         s->pan  = juce::jlimit (-1.0f, 1.0f, (float) e->getDoubleAttribute ("pan", 0.0));
+        s->invert = e->getIntAttribute ("invert", 0) != 0;
+        s->alignMs = juce::jlimit (0.0f, wsroute::kMaxAlignMs, (float) e->getDoubleAttribute ("alignMs", 0.0));
         fresh[chain].push_back (std::move (s));
     }
 
@@ -787,6 +974,23 @@ void WorkshopProcessor::handleAsyncUpdate()
         for (int c = 0; c < kNumChains; ++c) { old[c].swap (slots[c]); slots[c].swap (fresh[c]); }
     }
     for (auto& o : old) o.clear();
+
+    // lane mix settings (rigs from before the lanes have none: everything is at its default)
+    for (auto& ln : lanes) ln.setDefaults();
+    for (auto* e : xml->getChildWithTagNameIterator ("Lane"))
+    {
+        const int i = e->getIntAttribute ("index", -1);
+        if (! juce::isPositiveAndBelow (i, wslane::kNumLanes)) continue;
+        auto& ln = lanes[(size_t) i];
+        ln.input = juce::jlimit (0, wslane::kNumInputs - 1, e->getIntAttribute ("input", wslane::both));
+        ln.levelDb = juce::jlimit (-60.0f, 12.0f, (float) e->getDoubleAttribute ("level", 0.0));
+        ln.pan = juce::jlimit (-1.0f, 1.0f, (float) e->getDoubleAttribute ("pan", 0.0));
+        ln.mute = e->getIntAttribute ("mute", 0) != 0;
+        ln.solo = e->getIntAttribute ("solo", 0) != 0;
+        ln.invert = e->getIntAttribute ("invert", 0) != 0;
+        ln.source = juce::jlimit (-1, i - 1, e->getIntAttribute ("source", -1));
+        ln.out = juce::jlimit (0, wslane::kNumOuts - 1, e->getIntAttribute ("out", wslane::outAuto));
+    }
 
     if (auto* p = xml->getChildByName (apvts.state.getType().toString()))
         apvts.replaceState (juce::ValueTree::fromXml (*p));
@@ -824,6 +1028,96 @@ bool WorkshopProcessor::loadRigFile (const juce::File& f)
             return true;
         }
     return false;
+}
+
+//==============================================================================
+// TheVirtualPatchbay
+
+wslane::Plan WorkshopProcessor::currentPlan() const
+{
+    const juce::ScopedLock sl (lock);
+    wslane::LaneState st[wslane::kNumLanes];
+    laneStates (slots, lanes, [this] (int c, bool a) { return chainLatency (c, a); }, st);
+    wslane::Mix mix[wslane::kNumLanes];
+    for (int i = 0; i < wslane::kNumLanes; ++i) mix[i] = lanes[(size_t) i].mix();
+    return wslane::plan (st, mix);
+}
+
+void WorkshopProcessor::applyConfig (int index)
+{
+    const auto& c = wspatch::config (index);
+    for (int i = 0; i < wslane::kNumLanes; ++i)
+    {
+        auto& ln = lanes[(size_t) i];
+        ln.source = c.lane[i].source;
+        ln.input = c.lane[i].input;
+        ln.out = c.lane[i].out;
+        ln.pan = c.lane[i].pan;
+    }
+    setStatus (juce::String ("Routing: ") + c.name);
+    laneSettingsChanged();
+}
+
+juce::File WorkshopProcessor::getPatchFolder()
+{
+    auto dir = getDataFolder().getChildFile ("Patchbay");
+    if (! dir.isDirectory()) dir.createDirectory();
+    return dir;
+}
+
+bool WorkshopProcessor::savePatchFile (const juce::File& f) const
+{
+    juce::XmlElement root ("WorkshopPatch");
+    root.setAttribute ("buson", apvts.getRawParameterValue ("buson")->load() > 0.5f ? 1 : 0);
+    for (int i = 0; i < wslane::kNumLanes; ++i)
+    {
+        const auto& ln = lanes[(size_t) i];
+        auto* e = root.createNewChildElement ("Lane");
+        e->setAttribute ("index", i);
+        e->setAttribute ("input", ln.input.load());
+        e->setAttribute ("level", (double) ln.levelDb.load());
+        e->setAttribute ("pan", (double) ln.pan.load());
+        e->setAttribute ("mute", ln.mute.load() ? 1 : 0);
+        e->setAttribute ("solo", ln.solo.load() ? 1 : 0);
+        e->setAttribute ("invert", ln.invert.load() ? 1 : 0);
+        e->setAttribute ("source", ln.source.load());
+        e->setAttribute ("out", ln.out.load());
+    }
+    return root.writeTo (f);
+}
+
+bool WorkshopProcessor::loadPatchFile (const juce::File& f)
+{
+    auto xml = juce::XmlDocument::parse (f);
+    if (xml == nullptr || ! xml->hasTagName ("WorkshopPatch")) return false;
+    for (auto* e : xml->getChildWithTagNameIterator ("Lane"))
+    {
+        const int i = e->getIntAttribute ("index", -1);
+        if (! juce::isPositiveAndBelow (i, wslane::kNumLanes)) continue;
+        auto& ln = lanes[(size_t) i];
+        ln.input = juce::jlimit (0, wslane::kNumInputs - 1, e->getIntAttribute ("input", wslane::both));
+        ln.levelDb = juce::jlimit (-60.0f, 12.0f, (float) e->getDoubleAttribute ("level", 0.0));
+        ln.pan = juce::jlimit (-1.0f, 1.0f, (float) e->getDoubleAttribute ("pan", 0.0));
+        ln.mute = e->getIntAttribute ("mute", 0) != 0;
+        ln.solo = e->getIntAttribute ("solo", 0) != 0;
+        ln.invert = e->getIntAttribute ("invert", 0) != 0;
+        ln.source = juce::jlimit (-1, i - 1, e->getIntAttribute ("source", -1));
+        ln.out = juce::jlimit (0, wslane::kNumOuts - 1, e->getIntAttribute ("out", wslane::outAuto));
+    }
+    if (auto* p = apvts.getParameter ("buson"))
+        p->setValueNotifyingHost (xml->getIntAttribute ("buson", 1) != 0 ? 1.0f : 0.0f);
+    setStatus ("Routing: " + f.getFileNameWithoutExtension());
+    laneSettingsChanged();
+    return true;
+}
+
+juce::String WorkshopProcessor::chainSummary (int chain) const
+{
+    const juce::ScopedLock sl (lock);
+    if (! juce::isPositiveAndBelow (chain, kNumChains)) return {};
+    juce::StringArray names;
+    for (auto& s : slots[chain]) names.add (s->name() + (s->bypass.load() ? " (off)" : ""));
+    return names.joinIntoString (" > ");
 }
 
 juce::AudioProcessorEditor* WorkshopProcessor::createEditor() { return new WorkshopEditor (*this); }

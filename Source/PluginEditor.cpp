@@ -15,6 +15,9 @@ namespace
         const int p = juce::roundToInt (s.pan.load() * 100.0f);
         if (wsroute::usesPan (side) && p != 0)
             t << (t.isEmpty() ? "" : " ") << (p < 0 ? "L" : "R") << std::abs (p);
+        if (s.invert.load()) t << (t.isEmpty() ? "" : " ") << juce::String (juce::CharPointer_UTF8 ("\xc3\x98"));
+        const float a = s.alignMs.load();
+        if (a > 0.0f) t << (t.isEmpty() ? "" : " ") << "+" << juce::String (a, a < 1.0f ? 2 : 1);
         return t;
     }
 }
@@ -125,7 +128,7 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     packsBtn.onClick = [this] { showPacksMenu(); };
 
     // side and pan of the selected slot (for left / right captures, and for placing mono effects in the stereo field)
-    for (auto* l : { &sideLabel, &panLabel })
+    for (auto* l : { &sideLabel, &panLabel, &alignLabel })
     {
         l->setColour (juce::Label::textColourId, juce::Colours::lightgrey);
         l->setFont (juce::FontOptions (11.0f, juce::Font::bold));
@@ -134,6 +137,46 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     }
     sideLabel.setText ("SIDE", juce::dontSendNotification);
     panLabel.setText ("PAN", juce::dontSendNotification);
+    alignLabel.setText ("ALIGN", juce::dontSendNotification);
+
+    // polarity and manual time align of the selected slot
+    phaseBtn.setClickingTogglesState (true);
+    phaseBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a7bd5));
+    phaseBtn.setTooltip ("Polarity: flip this instance's output (for lining up L / R captures, mics and parallel paths)");
+    phaseBtn.onClick = [this]
+    {
+        processor.setSlotInvert (chain(), processor.selectedSlot, phaseBtn.getToggleState());
+        updateRowTag (processor.selectedSlot);
+    };
+    content.addChildComponent (phaseBtn);
+    alignSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    alignSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 118, 20);
+    alignSlider.setRange (0.0, (double) wsroute::kMaxAlignMs, 0.001);
+    alignSlider.setSkewFactorFromMidPoint (2.0);
+    alignSlider.setDoubleClickReturnValue (true, 0.0);
+    alignSlider.textFromValueFunction = [this] (double v)
+    {
+        const int smp = wsroute::alignSamples ((float) v, processor.getSampleRate() > 0 ? processor.getSampleRate() : 48000.0);
+        return juce::String (v, 2) + " ms / " + juce::String (smp) + " smp";
+    };
+    alignSlider.valueFromTextFunction = [this] (const juce::String& t)
+    {
+        // "1.5" or "1.5 ms" = milliseconds; "72 smp" / "72 s" = samples
+        const auto lower = t.toLowerCase();
+        if (lower.contains ("ms")) return lower.upToFirstOccurrenceOf ("ms", false, false).retainCharacters ("0123456789.").getDoubleValue();
+        const double v = lower.retainCharacters ("0123456789.").getDoubleValue();
+        if (lower.containsChar ('s')) return v * 1000.0 / (processor.getSampleRate() > 0 ? processor.getSampleRate() : 48000.0);
+        return v;
+    };
+    alignSlider.setTooltip ("Manual time align: delays this instance's output by 0 to 20 ms (the number on the right is samples). "
+                            "Type 1.2 for milliseconds or 58 smp for samples; double-click for 0. Not compensated, so you can slide "
+                            "one capture or mic against another until they line up. Arrow keys nudge it.");
+    alignSlider.onValueChange = [this]
+    {
+        processor.setSlotAlign (chain(), processor.selectedSlot, (float) alignSlider.getValue());
+        updateRowTag (processor.selectedSlot);
+    };
+    content.addChildComponent (alignSlider);
     for (int i = 0; i < wsroute::kNumSides; ++i) sideBox.addItem (wsroute::sideName (i), i + 1);
     sideBox.setTooltip ("Stereo: both sides (Pan is a balance).  Left only / Right only: the slot works on that side only and the other "
                         "side passes by in time - load the L capture of a pair in a Left only slot and the R capture in a Right only slot.  "
@@ -199,15 +242,29 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     content.addAndMakeVisible (bypassAll);
     bypassAtt = std::make_unique<BA> (processor.apvts, "bypass", bypassAll);
 
-    for (auto* t : { &mainTab, &busTab })
+    // chain tabs: lanes A to D, then the stereo bus. Each takes effects dropped from the list (Ctrl copies).
+    for (int k = 0; k < WorkshopProcessor::kNumChains; ++k)
     {
+        const int c = WorkshopProcessor::kDisplayOrder[k];
+        auto t = std::make_unique<LaneTab> (c);
         t->setClickingTogglesState (false);
         t->setColour (juce::TextButton::buttonOnColourId, accent.withAlpha (0.55f));
+        t->onClick = [this, c] { setPatchbayShown (false); selectChain (c); };
+        t->onDrop = [this, c] (int fromChain, int from, bool copy) { moveOrCopy (fromChain, from, c, -1, copy); };
         content.addAndMakeVisible (*t);
+        tabs[(size_t) k] = std::move (t);
     }
-    mainTab.onClick = [this] { selectChain (0); };
-    busTab.onClick  = [this] { selectChain (1); };
-    busTab.setTooltip ("A second stereo chain that processes the output of the main chain, before the master level");
+    rowsHolder.onDrop = [this] (int fromChain, int from, int at, bool copy) { moveOrCopy (fromChain, from, chain(), at, copy); };
+
+    patchBtn.setClickingTogglesState (false);
+    patchBtn.setTooltip ("TheVirtualPatchbay: the whole signal path. Route the four lanes in parallel, in series, split L / R, wet / dry... "
+                         "and save your own routings.");
+    patchBtn.onClick = [this] { setPatchbayShown (! patchbayShown); };
+    content.addAndMakeVisible (patchBtn);
+    patchbay = std::make_unique<PatchbayView> (processor);
+    patchbay->onEditChain = [this] (int c) { setPatchbayShown (false); selectChain (c); };
+    patchbay->onSlotDropped = [this] (int fromChain, int from, int toChain, bool copy) { moveOrCopy (fromChain, from, toChain, -1, copy); };
+    content.addChildComponent (*patchbay);
     content.addAndMakeVisible (busOn);
     busAtt = std::make_unique<BA> (processor.apvts, "buson", busOn);
     statusLabel.setColour (juce::Label::textColourId, juce::Colour (0xffe8b84a));
@@ -436,10 +493,8 @@ void WorkshopEditor::syncFromProcessor()
     if (processor.selectedSlot >= n) processor.selectedSlot = n - 1;
     if (processor.selectedSlot < 0 && n > 0) processor.selectedSlot = 0;
 
-    mainTab.setToggleState (chain() == 0, juce::dontSendNotification);
-    busTab.setToggleState (chain() == 1, juce::dontSendNotification);
-    mainTab.setColour (juce::TextButton::buttonColourId, chain() == 0 ? accent.withAlpha (0.55f) : juce::Colour (0xff2b2d33));
-    busTab.setColour (juce::TextButton::buttonColourId, chain() == 1 ? accent.withAlpha (0.55f) : juce::Colour (0xff2b2d33));
+    updateTabs();
+    if (patchbay != nullptr) patchbay->refresh();
 
     rebuildRows();
     showEmbedded();
@@ -455,6 +510,115 @@ void WorkshopEditor::updateStatus()
         text = "Scanning VST3 " + juce::String (processor.scanDone.load()) + " / " + juce::String (processor.scanTotal.load())
              + "  " + processor.getScanCurrent() + "  (a plugin that does not answer within 60 seconds is dropped)";
     statusLabel.setText (text, juce::dontSendNotification);
+}
+
+void WorkshopEditor::updateTabs()
+{
+    const auto plan = processor.currentPlan();
+    for (auto& t : tabs)
+    {
+        const int c = t->chain;
+        const int n = processor.getNumSlots (c);
+        const int lane = WorkshopProcessor::laneOfChain (c);
+        juce::String text = lane < 0 ? juce::String ("Bus") : juce::String::charToString ((juce::juce_wchar) ('A' + lane));
+        if (n > 0) text << " " << n;
+        t->setButtonText (text);
+        const bool sel = c == chain() && ! patchbayShown;
+        t->setToggleState (sel, juce::dontSendNotification);
+        t->setColour (juce::TextButton::buttonColourId, sel ? accent.withAlpha (0.55f) : juce::Colour (0xff2b2d33));
+        t->setColour (juce::TextButton::textColourOffId, lane >= 0 && ! plan.plays[lane] ? juce::Colours::grey : juce::Colours::white);
+
+        juce::String tip = WorkshopProcessor::chainName (c);
+        if (lane >= 0)
+        {
+            const auto& ln = processor.getLane (lane);
+            tip << ": " << (plan.source[lane] < 0 ? juce::String ("from the input") : juce::String ("from ") + wslane::laneName (plan.source[lane]))
+                << ", " << wslane::inputName (ln.input.load()) << ", " << (plan.heard[lane] ? "heard" : plan.plays[lane] ? "feeds other lanes" : "empty");
+        }
+        else tip << ": runs on the mix of the lanes";
+        const auto summary = processor.chainSummary (c);
+        if (summary.isNotEmpty()) tip << "\n" << summary;
+        t->setTooltip (tip + "\nDrop an effect here to move it (hold Ctrl to copy).");
+    }
+    patchBtn.setColour (juce::TextButton::buttonColourId, patchbayShown ? accent.withAlpha (0.55f) : juce::Colour (0xff2b2d33));
+}
+
+void WorkshopEditor::setPatchbayShown (bool show)
+{
+    if (show == patchbayShown) return;
+    patchbayShown = show;
+    if (show) closeEmbedded();
+    if (patchbay != nullptr) { patchbay->setVisible (show); if (show) { patchbay->refresh(); patchbay->toFront (false); } }
+    updateTabs();
+    showEmbedded();
+    syncSideControls();
+    repaint();
+}
+
+void WorkshopEditor::moveOrCopy (int fromChain, int from, int toChain, int insertAt, bool copy)
+{
+    if (processor.getSlot (fromChain, from) == nullptr) return;
+    closeEmbedded();
+    if (copy)
+    {
+        juce::Component::SafePointer<WorkshopEditor> safe (this);
+        processor.copySlotTo (fromChain, from, toChain, [safe] (juce::String err)
+        {
+            if (safe == nullptr) return;
+            if (err.isNotEmpty()) safe->processor.setStatus (err);
+        });
+        return;
+    }
+    if (fromChain == toChain)
+    {
+        const int n = processor.getNumSlots (toChain);
+        int to = insertAt < 0 ? n - 1 : (insertAt > from ? insertAt - 1 : insertAt);
+        to = juce::jlimit (0, n - 1, to);
+        if (to == from) { syncFromProcessor(); return; }
+        processor.selectedSlot = to;
+        processor.moveSlot (toChain, from, to);
+        return;
+    }
+    const int before = processor.getNumSlots (toChain);
+    if (! processor.moveSlotTo (fromChain, from, toChain, insertAt))
+    {
+        processor.setStatus (WorkshopProcessor::chainName (toChain) + " is full");
+        return;
+    }
+    processor.setStatus ("Moved to " + WorkshopProcessor::chainName (toChain));
+    if (! patchbayShown)
+    {
+        processor.selectedChain = toChain;
+        processor.selectedSlot = insertAt < 0 ? before : juce::jlimit (0, before, insertAt);
+    }
+    else if (processor.selectedChain == fromChain)
+        processor.selectedSlot = juce::jmin (processor.selectedSlot, processor.getNumSlots (fromChain) - 1);
+    syncFromProcessor();
+}
+
+void WorkshopEditor::showRowMenu (int index)
+{
+    auto* slot = processor.getSlot (chain(), index);
+    if (slot == nullptr) return;
+    juce::PopupMenu move, copy;
+    for (int k = 0; k < WorkshopProcessor::kNumChains; ++k)
+    {
+        const int c = WorkshopProcessor::kDisplayOrder[k];
+        move.addItem (100 + c, WorkshopProcessor::chainName (c), c != chain());
+        copy.addItem (200 + c, WorkshopProcessor::chainName (c));
+    }
+    juce::PopupMenu m;
+    m.addSectionHeader (slot->name());
+    m.addSubMenu ("Move to", move);
+    m.addSubMenu ("Copy to (a second instance, same settings)", copy);
+    juce::Component::SafePointer<WorkshopEditor> safe (this);
+    const int from = chain();
+    m.showMenuAsync (juce::PopupMenu::Options(), [safe, from, index] (int r)
+    {
+        if (safe == nullptr || r <= 0) return;
+        if (r >= 200) safe->moveOrCopy (from, index, r - 200, -1, true);
+        else if (r >= 100) safe->moveOrCopy (from, index, r - 100, -1, false);
+    });
 }
 
 void WorkshopEditor::selectChain (int c)
@@ -480,7 +644,9 @@ void WorkshopEditor::rebuildRows()
         auto row = std::make_unique<SlotRow> (i + 1, slot->name(), i == processor.selectedSlot, slot->bypass.load(), slot->isVst3);
         row->setTag (slotTag (*slot));
 
+        row->setDragInfo (c, i);
         row->onSelect = [this, i] { selectSlot (i); };
+        row->onMenu = [this, i] { showRowMenu (i); };
         row->onBypass = [this, i] (bool b) { processor.setSlotBypass (chain(), i, b); };
         row->onUp = [this, i]
         {
@@ -515,6 +681,7 @@ void WorkshopEditor::rebuildRows()
 
 void WorkshopEditor::selectSlot (int index)
 {
+    if (patchbayShown) { patchbayShown = false; patchbay->setVisible (false); updateTabs(); }
     processor.selectedSlot = index;
     for (size_t i = 0; i < rows.size(); ++i) rows[i]->setSelected ((int) i == index);
     showEmbedded();
@@ -525,10 +692,13 @@ void WorkshopEditor::selectSlot (int index)
 void WorkshopEditor::syncSideControls()
 {
     auto* slot = processor.getSlot (chain(), processor.selectedSlot);
-    const bool show = slot != nullptr;
-    for (juce::Component* comp : { (juce::Component*) &sideLabel, (juce::Component*) &panLabel, (juce::Component*) &sideBox, (juce::Component*) &panSlider })
+    const bool show = slot != nullptr && ! patchbayShown;
+    for (juce::Component* comp : { (juce::Component*) &sideLabel, (juce::Component*) &panLabel, (juce::Component*) &sideBox, (juce::Component*) &panSlider,
+                                   (juce::Component*) &phaseBtn, (juce::Component*) &alignSlider, (juce::Component*) &alignLabel })
         comp->setVisible (show);
     if (! show) return;
+    phaseBtn.setToggleState (slot->invert.load(), juce::dontSendNotification);
+    alignSlider.setValue (slot->alignMs.load(), juce::dontSendNotification);
 
     const int side = slot->side.load();
     sideBox.setSelectedId (side + 1, juce::dontSendNotification);
@@ -580,6 +750,7 @@ void WorkshopEditor::openPluginWindow (juce::AudioProcessor* proc, const juce::S
 
 void WorkshopEditor::showEmbedded()
 {
+    if (patchbayShown) { closeEmbedded(); return; }
     auto* slot = processor.getSlot (chain(), processor.selectedSlot);
     auto* target = slot != nullptr ? slot->proc.get() : nullptr;
     if (target == embeddedFor && (embedded != nullptr || card != nullptr || target == nullptr)) { layoutEmbedded(); return; }
@@ -712,7 +883,7 @@ void WorkshopEditor::pickVst3()
 
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned (picker);
-    o.dialogTitle = "Add a VST3 plugin to the " + juce::String (chain() == 0 ? "main chain" : "stereo bus");
+    o.dialogTitle = "Add a VST3 plugin to " + WorkshopProcessor::chainName (chain());
     o.dialogBackgroundColour = juce::Colour (0xff1c1f26);
     o.escapeKeyTriggersCloseButton = true;
     o.useNativeTitleBar = true;
@@ -746,7 +917,8 @@ void WorkshopEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::lightgrey);
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
 
-    if (auto* slot = processor.getSlot (chain(), processor.selectedSlot))
+    if (patchbayShown) {}
+    else if (auto* slot = processor.getSlot (chain(), processor.selectedSlot))
     {
         auto cap = captionArea;
         g.setColour (accent);
@@ -760,7 +932,11 @@ void WorkshopEditor::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colours::grey);
         g.setFont (juce::FontOptions (16.0f));
-        g.drawText (chain() == 0 ? "Click  + Add effect  to start building the main chain." : "The stereo bus runs after the main chain. Click  + Add effect  to add to it.", effectArea, juce::Justification::centred);
+        const int lane = WorkshopProcessor::laneOfChain (chain());
+        const juce::String msg = lane < 0 ? juce::String ("The stereo bus runs on the mix of the lanes. Click  + Add effect  to add to it.")
+                               : lane == 0 ? juce::String ("Click  + Add effect  to start building lane A, or open TheVirtualPatchbay to route the lanes.")
+                               : WorkshopProcessor::chainName (chain()) + " is empty. Add effects here, or drag them in from another lane.";
+        g.drawText (msg, effectArea, juce::Justification::centred);
     }
 }
 
@@ -809,16 +985,19 @@ void WorkshopEditor::layout()
     meterL.setBounds (bottom.removeFromTop (18).reduced (0, 2));
     meterR.setBounds (bottom.removeFromTop (18).reduced (0, 2));
 
-    leftPanel = area.removeFromLeft (320);
+    leftPanel = area.removeFromLeft (360);
     area.removeFromLeft (12);
     rightPanel = area;
 
     auto lp = leftPanel.reduced (8);
+    patchBtn.setBounds (lp.removeFromTop (30));
+    lp.removeFromTop (6);
     {
-        auto tabs = lp.removeFromTop (30);
-        busOn.setBounds (tabs.removeFromRight (74));
-        busTab.setBounds (tabs.removeFromRight (104)); tabs.removeFromRight (4);
-        mainTab.setBounds (tabs.removeFromRight (104));
+        auto row = lp.removeFromTop (30);
+        busOn.setBounds (row.removeFromRight (74));
+        row.removeFromRight (4);
+        const int w = (row.getWidth() - 4 * 3) / WorkshopProcessor::kNumChains;
+        for (auto& t : tabs) { t->setBounds (row.removeFromLeft (w)); row.removeFromLeft (3); }
     }
     lp.removeFromTop (6);
     addBtn.setBounds (lp.removeFromBottom (34));
@@ -826,6 +1005,7 @@ void WorkshopEditor::layout()
     viewport.setBounds (lp);
 
     const int rowH = 46;
+    rowsHolder.rowPitch = rowH + 4;
     const int w = viewport.getMaximumVisibleWidth();
     rowsHolder.setSize (w, juce::jmax (viewport.getHeight(), (int) rows.size() * (rowH + 4)));
     for (size_t i = 0; i < rows.size(); ++i)
@@ -835,14 +1015,20 @@ void WorkshopEditor::layout()
     captionArea = rp.removeFromTop (30);
     {
         auto r = captionArea;
-        panSlider.setBounds (r.removeFromRight (230).withSizeKeepingCentre (230, 24));
-        panLabel.setBounds (r.removeFromRight (40));
-        r.removeFromRight (14);
-        sideBox.setBounds (r.removeFromRight (140).withSizeKeepingCentre (140, 24));
-        sideLabel.setBounds (r.removeFromRight (44));
+        alignSlider.setBounds (r.removeFromRight (240).withSizeKeepingCentre (240, 24));
+        alignLabel.setBounds (r.removeFromRight (46));
+        r.removeFromRight (8);
+        phaseBtn.setBounds (r.removeFromRight (30).withSizeKeepingCentre (30, 24));
+        r.removeFromRight (10);
+        panSlider.setBounds (r.removeFromRight (150).withSizeKeepingCentre (150, 24));
+        panLabel.setBounds (r.removeFromRight (36));
+        r.removeFromRight (10);
+        sideBox.setBounds (r.removeFromRight (124).withSizeKeepingCentre (124, 24));
+        sideLabel.setBounds (r.removeFromRight (40));
         captionArea = r;
     }
     rp.removeFromTop (4);
     effectArea = rp;
+    if (patchbay != nullptr) patchbay->setBounds (rightPanel.reduced (10));
     layoutEmbedded();
 }
