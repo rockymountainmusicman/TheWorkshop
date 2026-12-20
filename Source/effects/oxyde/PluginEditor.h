@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // Two reels that turn at the chosen tape speed, the machine's name plate and two VU meters.
 class ReelView : public juce::Component
@@ -44,7 +45,8 @@ private:
     static constexpr int baseW = 900, baseH = 540;
 
     ReelView reels;
-    juce::ComboBox presetBox, machineBox;
+    juce::ComboBox machineBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     std::unique_ptr<CA> machineAtt;
     juce::OwnedArray<juce::TextButton> speedBtns;
     juce::ToggleButton autoGain { "Auto gain" };

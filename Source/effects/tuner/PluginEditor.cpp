@@ -30,6 +30,14 @@ TunerFxEditor::TunerFxEditor (TunerFxProcessor& p)
     reset.setTooltip ("Back to A = 440 Hz");
     for (auto* b : { &minus, &plus, &reset }) content.addAndMakeVisible (*b);
 
+    {
+        static constexpr float refs[] = { 440.0f, 442.0f, 444.0f, 432.0f, 430.0f };
+        presets = std::make_unique<ufx::PresetBar> (processor, "uFxTuner",
+            juce::StringArray { "Concert A 440", "Orchestra A 442", "Bright A 444", "Low A 432", "Low A 430" },
+            [this] (int i) { if (i >= 0 && i < 5) refSlider.setValue (refs[i], juce::sendNotificationSync); });
+        content.addAndMakeVisible (*presets);
+    }
+
     outLabel.setText ("OUTPUT", juce::dontSendNotification);
     outLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
     outLabel.setFont (juce::FontOptions (12.0f, juce::Font::bold));
@@ -119,8 +127,7 @@ void TunerFxEditor::paint (juce::Graphics& g)
     g.drawText ("TUNER", 20, 12, 200, 34, juce::Justification::centredLeft);
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("A = " + juce::String (refSlider.getValue(), 1) + " Hz", juce::Rectangle<int> (0, 0, baseW, baseH).reduced (20, 12).removeFromTop (34),
-                juce::Justification::centredRight);
+    g.drawText ("A = " + juce::String (refSlider.getValue(), 1) + " Hz", 130, 12, 120, 34, juce::Justification::centredLeft);
 
     g.setColour (juce::Colour (0x10ffffff));
     g.fillRoundedRectangle (display.toFloat(), 10.0f);
@@ -186,8 +193,9 @@ void TunerFxEditor::resized()
     content.setBounds (0, 0, baseW, baseH);
 
     auto area = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (20);
+    presets->setBounds (baseW - 20 - 340, 15, 340, 28);
     area.removeFromTop (44);
-    display = area.removeFromTop (250);
+    display = area.removeFromTop (226);
     area.removeFromTop (10);
     refLabel.setBounds (area.removeFromTop (18));
     auto row = area.removeFromTop (30);

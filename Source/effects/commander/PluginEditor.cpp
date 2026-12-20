@@ -110,10 +110,12 @@ TheCommanderEditor::TheCommanderEditor (TheCommanderProcessor& p)
     content.addAndMakeVisible (link);
     linkAtt = std::make_unique<BA> (processor.apvts, "link", link);
 
-    for (int i = 0; i < processor.getNumPresets(); ++i) presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); syncRatio(); };
-    content.addAndMakeVisible (presetBox);
+    {
+        juce::StringArray factory;
+        for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+        presets = std::make_unique<ufx::PresetBar> (processor, "TheCommander", factory, [this] (int i) { processor.applyPreset (i); syncRatio(); });
+        content.addAndMakeVisible (*presets);
+    }
 
     addAndMakeVisible (content);
     setResizable (true, true);
@@ -167,7 +169,7 @@ void TheCommanderEditor::resized()
 
     auto r = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (24, 12);
     auto top = r.removeFromTop (34);
-    presetBox.setBounds (top.removeFromRight (220));
+    presets->setBounds (top.removeFromRight (340).withSizeKeepingCentre (340, 28));
     top.removeFromRight (10);
     modeBox.setBounds (top.removeFromRight (140));
     r.removeFromTop (8);

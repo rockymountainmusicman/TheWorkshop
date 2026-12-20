@@ -195,7 +195,7 @@ UfeqEditor::UfeqEditor (UfeqProcessor& p)
     for (int i = 0; i < ufeq::kNumSlopes; ++i) slopeBox.addItem (juce::String (ufeq::slopeDb (i)) + " dB/oct", i + 1);
     chanBox.setTooltip ("Stereo: both sides.  Mid: (L + R) / 2.  Side: (L - R) / 2, never touches the mono sum.  Left or Right only.");
     for (juce::Component* c : { (juce::Component*) &bandBox, (juce::Component*) &typeBox, (juce::Component*) &chanBox, (juce::Component*) &slopeBox,
-                                (juce::Component*) &onBtn, (juce::Component*) &prevBtn, (juce::Component*) &nextBtn, (juce::Component*) &presetBox })
+                                (juce::Component*) &onBtn, (juce::Component*) &prevBtn, (juce::Component*) &nextBtn })
         content.addAndMakeVisible (*c);
     for (auto* l : { &typeL, &chanL, &slopeL })
     {
@@ -213,9 +213,12 @@ UfeqEditor::UfeqEditor (UfeqProcessor& p)
     setupKnob (output, "OUTPUT");
     output.att = std::make_unique<SA> (processor.apvts, "output", output.s);
 
-    for (int i = 0; i < processor.getNumPresets(); ++i) presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); };
+    {
+        juce::StringArray factory;
+        for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+        presets = std::make_unique<ufx::PresetBar> (processor, "uFEQ", factory, [this] (int i) { processor.applyPreset (i); });
+        content.addAndMakeVisible (*presets);
+    }
 
     // start on the first band in use
     int first = 0;
@@ -286,7 +289,7 @@ void UfeqEditor::resized()
 
     auto r = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (18, 12);
     auto top = r.removeFromTop (30);
-    presetBox.setBounds (top.removeFromRight (220));
+    presets->setBounds (top.removeFromRight (340).withSizeKeepingCentre (340, 28));
     r.removeFromTop (8);
     curve.setBounds (r.removeFromTop (330));
     r.removeFromTop (12);

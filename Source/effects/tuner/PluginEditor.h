@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 class TunerFxEditor : public juce::AudioProcessorEditor,
                       private juce::Timer
@@ -35,6 +36,7 @@ private:
     void setMute (bool);
     void syncMute();
     std::unique_ptr<SA> refAtt;
+    std::unique_ptr<ufx::PresetBar> presets;   // reference presets + your own (Save / Delete)
 
     std::vector<float> samples;
     bool hasPitch = false;

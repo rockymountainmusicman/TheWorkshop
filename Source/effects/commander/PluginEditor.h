@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // The gain-reduction meter: a needle-style bar from 0 to -30 dB, with the input and output peaks beside it.
 class CommanderMeter : public juce::Component
@@ -42,7 +43,8 @@ private:
     static constexpr int baseW = 900, baseH = 520;
 
     CommanderMeter meter;
-    juce::ComboBox presetBox, modeBox;
+    juce::ComboBox modeBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     std::unique_ptr<CA> modeAtt;
     juce::OwnedArray<juce::TextButton> ratioBtns;
     juce::ToggleButton link { "Stereo link" };

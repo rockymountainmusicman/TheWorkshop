@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // The curve: the summed response (stereo / mid / left / right bands in one colour, side bands in another), each band's own
 // curve faintly, and a point per band. Drag a point (frequency and gain), wheel = width, double-click empty space = a new
@@ -63,7 +64,8 @@ private:
     static constexpr int baseW = 980, baseH = 560;
 
     UfeqCurve curve;
-    juce::ComboBox presetBox, bandBox, typeBox, chanBox, slopeBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
+    juce::ComboBox bandBox, typeBox, chanBox, slopeBox;
     std::unique_ptr<CA> typeAtt, chanAtt, slopeAtt;
     juce::ToggleButton onBtn { "On" };
     std::unique_ptr<BA> onAtt;

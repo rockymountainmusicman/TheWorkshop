@@ -122,10 +122,12 @@ OxydeEditor::OxydeEditor (OxydeProcessor& p)
     content.addAndMakeVisible (autoGain);
     autoAtt = std::make_unique<BA> (processor.apvts, "autogain", autoGain);
 
-    for (int i = 0; i < processor.getNumPresets(); ++i) presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); syncSpeed(); };
-    content.addAndMakeVisible (presetBox);
+    {
+        juce::StringArray factory;
+        for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+        presets = std::make_unique<ufx::PresetBar> (processor, "Oxyde", factory, [this] (int i) { processor.applyPreset (i); syncSpeed(); });
+        content.addAndMakeVisible (*presets);
+    }
 
     addAndMakeVisible (content);
     setResizable (true, true);
@@ -171,7 +173,7 @@ void OxydeEditor::resized()
 
     auto r = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (24, 12);
     auto top = r.removeFromTop (34);
-    presetBox.setBounds (top.removeFromRight (240));
+    presets->setBounds (top.removeFromRight (340).withSizeKeepingCentre (340, 28));
     top.removeFromRight (10);
     machineBox.setBounds (top.removeFromRight (190));
     top.removeFromRight (10);
