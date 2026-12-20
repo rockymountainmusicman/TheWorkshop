@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // A needle VU face. The scale is the usual non-linear VU scale: full deflection is +3 VU.
 class VuFace : public juce::Component
@@ -60,7 +61,8 @@ private:
 
     juce::ToggleButton active { "On" }, autoLevel { "Auto Level" }, limiter { "Limiter" };
     juce::Label refL;
-    juce::ComboBox refBox, presetBox;
+    juce::ComboBox refBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     juce::Slider target, speed, range, manual, ceiling, gate;
     juce::Label targetL, speedL, rangeL, manualL, ceilingL, gateL;
     juce::Rectangle<int> gainRow, ledRow;

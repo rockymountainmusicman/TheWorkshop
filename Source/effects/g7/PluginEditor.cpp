@@ -134,13 +134,19 @@ TheG7Editor::TheG7Editor (TheG7Processor& p)
         f.att = std::make_unique<SA> (processor.apvts, TheG7Processor::sliderIds[i], f.s);
     }
 
-    for (int i = 0; i < processor.getNumPresets(); ++i)
-        presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); };
-    content.addAndMakeVisible (presetBox);
+    {
+
+        juce::StringArray factory;
+
+        for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+
+        presets = std::make_unique<ufx::PresetBar> (processor, "TheG7", factory, [this] (int i) { processor.applyPreset (i); });
+
+        content.addAndMakeVisible (*presets);
+
+    }
     flatBtn.setTooltip ("Set every slider to 0");
-    flatBtn.onClick = [this] { processor.applyPreset (0); presetBox.setSelectedId (0, juce::dontSendNotification); };
+    flatBtn.onClick = [this] { processor.applyPreset (0); };
     content.addAndMakeVisible (flatBtn);
 
     addAndMakeVisible (content);
@@ -210,7 +216,7 @@ void TheG7Editor::resized()
 
     auto r = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (24, 14);
     auto head = r.removeFromTop (38);
-    presetBox.setBounds (head.removeFromRight (210).withSizeKeepingCentre (210, 28));
+    presets->setBounds (head.removeFromRight (300).withSizeKeepingCentre (300, 28));
     head.removeFromRight (8);
     flatBtn.setBounds (head.removeFromRight (60).withSizeKeepingCentre (60, 28));
     head.removeFromRight (16);

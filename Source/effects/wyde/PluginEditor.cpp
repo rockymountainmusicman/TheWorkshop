@@ -67,11 +67,17 @@ TheWydeEditor::TheWydeEditor (TheWydeProcessor& p)
     setupKnob (spread, "spread", "SPREAD",    " %");
     setupKnob (output, "output", "OUTPUT",    " dB");
 
-    for (int i = 0; i < processor.getNumPresets(); ++i)
-        presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); };
-    content.addAndMakeVisible (presetBox);
+    {
+
+        juce::StringArray factory;
+
+        for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+
+        presets = std::make_unique<ufx::PresetBar> (processor, "TheWyde", factory, [this] (int i) { processor.applyPreset (i); });
+
+        content.addAndMakeVisible (*presets);
+
+    }
 
     addAndMakeVisible (content);
     setResizable (true, true);
@@ -112,7 +118,7 @@ void TheWydeEditor::resized()
     content.setTransform (juce::AffineTransform::scale (scale));
 
     auto r = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (24, 18);
-    presetBox.setBounds (r.removeFromTop (34).removeFromRight (220));
+    presets->setBounds (r.removeFromTop (34).removeFromRight (400).withSizeKeepingCentre (400, 28));
     r.removeFromTop (8);
     field.setBounds (r.removeFromTop (230));
     r.removeFromTop (14);

@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // Stereo field picture: a soft ellipse whose width follows the Width control, plus a correlation bar for before and after.
 class FieldView : public juce::Component
@@ -38,7 +39,7 @@ private:
     static constexpr int baseW = 860, baseH = 500;
 
     FieldView field;
-    juce::ComboBox presetBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     Knob width, mid, side, bass, air, spread, output;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TheWydeEditor)

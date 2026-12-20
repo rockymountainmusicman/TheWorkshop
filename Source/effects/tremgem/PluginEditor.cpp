@@ -240,15 +240,12 @@ TremEditor::TremEditor (TremProcessor& p)
     addAndMakeVisible (autoGain);
     autoAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "autogain", autoGain);
 
-    for (int i = 0; i < proc.getNumPresets(); ++i)
-        presetBox.addItem (proc.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff22232a));
-    presetBox.setColour (juce::ComboBox::textColourId, juce::Colours::white);
-    presetBox.setColour (juce::ComboBox::outlineColourId, juce::Colour (0x55ffffff));
-    presetBox.setColour (juce::ComboBox::arrowColourId, juce::Colours::lightgrey);
-    presetBox.onChange = [this] { proc.applyPreset (presetBox.getSelectedId() - 1); };
-    addAndMakeVisible (presetBox);
+    {
+        juce::StringArray factory;
+        for (int i = 0; i < proc.getNumPresets(); ++i) factory.add (proc.getPresetName (i));
+        presets = std::make_unique<ufx::PresetBar> (proc, "Trem~Gem", factory, [this] (int i) { proc.applyPreset (i); });
+        addAndMakeVisible (*presets);
+    }
 
     setResizable (true, true);
     setResizeLimits (860, 520, 1800, 1000);
@@ -312,7 +309,7 @@ void TremEditor::paint (juce::Graphics& g)
 
 void TremEditor::resized()
 {
-    presetBox.setBounds (getWidth() - 214, 10, 200, 28);
+    presets->setBounds (getWidth() - 414, 10, 400, 28);
     auto r = getLocalBounds().reduced (14);
     r.removeFromTop (46);
 

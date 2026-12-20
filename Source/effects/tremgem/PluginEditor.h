@@ -1,5 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "UserPresets.h"
 
 // Waveform display for one LFO. Draw on it with the mouse to create a "Free" wave.
 class WaveView : public juce::Component
@@ -71,7 +72,7 @@ public:
 private:
     void timerCallback() override;
 
-    juce::ComboBox presetBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
 
     struct Knob
     {

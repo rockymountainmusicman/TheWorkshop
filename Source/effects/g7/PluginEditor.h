@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "UserPresets.h"
 
 // Live EQ curve, drawn like The Pool Deck's: the response of the circuit for the current sliders, with a marker on each band.
 class G7CurveView : public juce::Component
@@ -50,7 +51,7 @@ private:
     static constexpr int baseW = 900, baseH = 600;
 
     G7CurveView curve;
-    juce::ComboBox presetBox;
+    std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     juce::TextButton flatBtn { "Flat" };
     std::array<Fader, g7::kNumSliders> faders;
     juce::Rectangle<int> faderArea, ledArea;

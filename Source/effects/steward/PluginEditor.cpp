@@ -156,11 +156,17 @@ TheStewardEditor::TheStewardEditor (TheStewardProcessor& p)
     aGate    = std::make_unique<SA> (s, "gate",    gate);
     tenScale (speed);   // after the attachment, which replaces the text functions
 
-    for (int i = 0; i < processor.getNumPresets(); ++i)
-        presetBox.addItem (processor.getPresetName (i), i + 1);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] { processor.applyPreset (presetBox.getSelectedId() - 1); };
-    content.addAndMakeVisible (presetBox);
+    {
+
+        juce::StringArray factory;
+
+        for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
+
+        presets = std::make_unique<ufx::PresetBar> (processor, "The Steward", factory, [this] (int i) { processor.applyPreset (i); });
+
+        content.addAndMakeVisible (*presets);
+
+    }
 
     addAndMakeVisible (content);
     setResizable (true, true);
@@ -252,7 +258,7 @@ void TheStewardEditor::layout()
 {
     auto area = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (20);
     auto header = area.removeFromTop (44);
-    presetBox.setBounds (header.removeFromRight (190).withSizeKeepingCentre (190, 28));
+    presets->setBounds (header.removeFromRight (380).withSizeKeepingCentre (380, 28));
     area.removeFromTop (8);
 
     auto meters = area.removeFromTop (190);
