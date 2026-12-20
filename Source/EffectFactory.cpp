@@ -19,6 +19,9 @@
 #include "effects/the80s/PluginProcessor.h"
 #include "effects/thedarkone/PluginProcessor.h"
 #include "effects/thepacer/PluginProcessor.h"
+#include "effects/commander/PluginProcessor.h"
+#include "effects/oxyde/PluginProcessor.h"
+#include "effects/ufeq/PluginProcessor.h"
 
 namespace
 {
@@ -42,6 +45,9 @@ namespace
         { "the80s",     "The80s",         "1986-style multi-effect: 30 programs of reverb, delay, modulation, pitch, freeze and more" },
         { "darkone",    "TheDarkOne",     "Optical + discrete mastering compressor with Nickel / Iron / Steel transformers" },
         { "pacer",      "ThePacer",       "Seven panning machines: rotation table, space desk, quad joystick, pedal, opto, VCA, triggered" },
+        { "commander",  "TheCommander",   "FET compander: fast FET compressor (2:1 to ALL) and downward expander, alone or together" },
+        { "oxyde",      "Oxyde",          "Vintage tape machine: five machine styles, 3.75 / 7.5 / 15 / 30 ips, bias, head bump, wow, flutter, hiss" },
+        { "ufeq",       "uFEQ",           "32-band fine-tune parametric EQ, each band stereo / mid / side / left / right" },
     };
 }
 
@@ -77,6 +83,9 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::The80s:     return std::make_unique<The80sProcessor>();
         case EffectType::DarkOne:    return std::make_unique<TheDarkOneProcessor>();
         case EffectType::Pacer:      return std::make_unique<ThePacerProcessor>();
+        case EffectType::Commander:  return std::make_unique<TheCommanderProcessor>();
+        case EffectType::Oxyde:      return std::make_unique<OxydeProcessor>();
+        case EffectType::Ufeq:       return std::make_unique<UfeqProcessor>();
     }
     return nullptr;
 }

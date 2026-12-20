@@ -119,7 +119,16 @@ target_sources(TheWorkshop PRIVATE
     Source/effects/thedarkone/dsp/DarkDsp.h
     Source/effects/thepacer/PluginProcessor.cpp
     Source/effects/thepacer/PluginEditor.cpp
-    Source/effects/thepacer/dsp/PacerDsp.h)
+    Source/effects/thepacer/dsp/PacerDsp.h
+    Source/effects/commander/PluginProcessor.cpp
+    Source/effects/commander/PluginEditor.cpp
+    Source/effects/commander/dsp/CommanderDsp.h
+    Source/effects/oxyde/PluginProcessor.cpp
+    Source/effects/oxyde/PluginEditor.cpp
+    Source/effects/oxyde/dsp/OxydeDsp.h
+    Source/effects/ufeq/PluginProcessor.cpp
+    Source/effects/ufeq/PluginEditor.cpp
+    Source/effects/ufeq/dsp/UfeqDsp.h)
 
 target_compile_definitions(TheWorkshop PUBLIC
     JUCE_WEB_BROWSER=0
@@ -268,7 +277,7 @@ target_include_directories(WorkshopLaneTest PRIVATE Source)
 add_test(NAME WorkshopLaneTest COMMAND WorkshopLaneTest)
 
 # the DSP tests that came with TheBulbs, TheWyde and TheMitch, TheG7's circuit test and The80s' program test
-foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer)
+foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer Commander Oxyde Ufeq)
     string(TOLOWER ${fx} fxdir)
     add_executable(Workshop${fx}DspTest tests/${fx}DspTest.cpp)
     target_include_directories(Workshop${fx}DspTest PRIVATE Source/effects/${fxdir}/dsp)

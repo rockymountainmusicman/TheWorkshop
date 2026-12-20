@@ -14,6 +14,9 @@
 #include "the80s/dsp/E80Vintage.h"
 #include "thedarkone/dsp/DarkDsp.h"
 #include "thepacer/dsp/PacerDsp.h"
+#include "commander/dsp/CommanderDsp.h"
+#include "oxyde/dsp/OxydeDsp.h"
+#include "ufeq/dsp/UfeqDsp.h"
 #include <cstdio>
 
 int main()
