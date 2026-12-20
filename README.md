@@ -170,6 +170,11 @@ files inside the `.wrig`, so a rig moved to another computer brings its IRs and 
 * Effects that sync to tempo (Trem~Gem) follow the host tempo when used as a plugin.
 * The chain reports the combined latency (the oversampled effects and the Steward's limiter) to the host.
 
+## Manual
+`docs/TheWorkshop-Manual.pdf` is the user manual (installed next to the apps, with a Start menu shortcut). It is made from this README by
+`docs/make_manual.py` (Python with reportlab): `python docs/make_manual.py README.md icon.png docs/TheWorkshop-Manual.pdf`.
+The Windows installer can also create desktop shortcuts for every standalone app and the manual (tick box on *Additional tasks*).
+
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
 a test that checks all twenty-two effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
