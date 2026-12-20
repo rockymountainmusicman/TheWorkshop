@@ -34,19 +34,6 @@ jobs:
           name: TheWorkshop-${{ matrix.os }}
           path: build/TheWorkshop_artefacts/Release/VST3
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: uFx-separate-plugins-${{ matrix.os }}
-          path: |
-            build/uFxTuner_artefacts/Release/VST3
-            build/uFxTuner_artefacts/Release/Standalone
-            build/uFxTheCommander_artefacts/Release/VST3
-            build/uFxTheCommander_artefacts/Release/Standalone
-            build/uFxOxyde_artefacts/Release/VST3
-            build/uFxOxyde_artefacts/Release/Standalone
-            build/uFxUfeq_artefacts/Release/VST3
-            build/uFxUfeq_artefacts/Release/Standalone
-
       - name: Windows installer
         if: runner.os == 'Windows'
         continue-on-error: true
@@ -61,11 +48,6 @@ jobs:
           $packer = Get-ChildItem -Path build -Recurse -Filter TheWorkshopPackInstaller.exe | Select-Object -First 1
           if ($packer) { Copy-Item $packer.FullName dist/Scanner/TheWorkshopPackInstaller.exe }
           if (Test-Path build/TheWorkshop_artefacts/Release/Standalone) { Copy-Item -Recurse build/TheWorkshop_artefacts/Release/Standalone dist/Standalone }
-          foreach ($p in @('Tuner', 'TheCommander', 'Oxyde', 'Ufeq')) {
-            New-Item -ItemType Directory -Force dist/$p | Out-Null
-            if (Test-Path build/uFx${p}_artefacts/Release/VST3) { Copy-Item -Recurse build/uFx${p}_artefacts/Release/VST3 dist/$p/VST3 }
-            if (Test-Path build/uFx${p}_artefacts/Release/Standalone) { Copy-Item -Recurse build/uFx${p}_artefacts/Release/Standalone dist/$p/Standalone }
-          }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TheWorkshop.iss
 
       - name: Upload installer

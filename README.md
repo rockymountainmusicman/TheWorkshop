@@ -138,8 +138,8 @@ layout scales to fit any window shape and is centred.
 * **Tuner**: shows the note and cents. Set the reference with the slider or the - / + buttons (1 Hz steps, 0.1 Hz with
   the slider), A = 430 to 444 Hz. **OUTPUT: THRU / MUTE** chooses whether you keep hearing yourself (THRU, listen while tuning)
   or the output is silent while tuning (MUTE, the default). Use the slot's On button to switch the tuner off.
-* **uFx Tuner** is also built on its own as a VST3 and a standalone app (the *uFxTuner* artefacts, and the *uFx Tuner* option in
-  the Windows installer).
+* **uFx Tuner** also comes on its own as a VST3 and a standalone app, from its own repo (*uFxTuner*) and installer. So do
+  **TheCommander**, **Oxyde** and **uFEQ** (repos *TheCommander*, *Oxyde* and *uFEQ*).
 
 ## Manufacturer ID
 The plugin is registered under the manufacturer name **uFx** (four-character plugin manufacturer code `uFx1`, plugin code

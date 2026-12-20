@@ -107,7 +107,7 @@ INTRO = """## Getting started
 Run **TheWorkshop-Setup.exe** (from the GitHub Actions *TheWorkshop-installer* artefact). Windows SmartScreen warns because the installer is not signed: choose *More info*, then *Run anyway*. The installer offers:
 * **VST3 plugin** (always installed) into *Common Files / VST3*, with the scanner and pack installer helpers.
 * **Standalone application**: The Workshop as its own program.
-* **uFx Tuner**, **TheCommander**, **Oxyde** and **uFEQ** as separate VST3 plugins and standalone apps.
+* **uFx Tuner**, **TheCommander**, **Oxyde** and **uFEQ** have their own installers (*uFxTuner-Setup.exe*, *TheCommander-Setup.exe*, *Oxyde-Setup.exe*, *uFEQ-Setup.exe*), each built in its own repo.
 * **Desktop shortcuts** (a tick box on the *Additional tasks* page) for every standalone app you install, and this manual in the Start menu.
 ### First run
 * Open **The Workshop** from the desktop or the Start menu. In the standalone app, open *Options / Audio settings* and pick your audio interface, its sample rate (48 kHz for NAM captures) and which channels are inputs 1 and 2. ASIO and WASAPI exclusive mode are supported where available.
@@ -116,7 +116,7 @@ Run **TheWorkshop-Setup.exe** (from the GitHub Actions *TheWorkshop-installer* a
 """
 
 SEP = """## The separate plugins
-uFx Tuner, TheCommander, Oxyde and uFEQ are also built on their own as VST3 plugins and standalone apps. They are the same code as the versions inside The Workshop, so settings sound identical. Each window scales with its corner handle and has its own presets.
+uFx Tuner, TheCommander, Oxyde and uFEQ also come on their own as VST3 plugins and standalone apps, each from its own repo and installer. They are the same code as the versions inside The Workshop, so settings sound identical. Each window scales with its corner handle and has its own presets.
 ### uFx Tuner
 * The big display shows the note, octave and cents; the needle and colour show how close you are.
 * **Reference pitch**: A = 430 to 444 Hz with the slider, or 1 Hz steps with - / +. **440** resets.

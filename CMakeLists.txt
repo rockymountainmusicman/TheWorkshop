@@ -146,44 +146,6 @@ target_link_libraries(TheWorkshop
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
-# Effects that are also built on their own, each as a VST3 and a standalone app (the same code as inside The Workshop).
-# Source/standalone/<Name>Plugin.cpp gives each one the createPluginFilter() its copy in Source/effects/ does not have.
-function(ws_separate_plugin target code product dir entry)
-    juce_add_plugin(${target}
-        COMPANY_NAME "uFx"
-        PLUGIN_MANUFACTURER_CODE uFx1
-        PLUGIN_CODE ${code}
-        FORMATS VST3 Standalone
-        PRODUCT_NAME "${product}"
-        IS_SYNTH FALSE
-        NEEDS_MIDI_INPUT FALSE
-        NEEDS_MIDI_OUTPUT FALSE
-        COPY_PLUGIN_AFTER_BUILD FALSE
-        VST3_CATEGORIES Fx
-        ${WS_ICON_ARGS})
-    target_sources(${target} PRIVATE
-        Source/standalone/${entry}
-        Source/effects/${dir}/PluginProcessor.cpp
-        Source/effects/${dir}/PluginEditor.cpp)
-    target_compile_definitions(${target} PUBLIC
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
-        JUCE_VST3_CAN_REPLACE_VST2=0)
-    target_link_libraries(${target}
-        PRIVATE
-            juce::juce_audio_utils
-            juce::juce_dsp
-        PUBLIC
-            juce::juce_recommended_config_flags
-            juce::juce_recommended_lto_flags
-            juce::juce_recommended_warning_flags)
-endfunction()
-
-ws_separate_plugin(uFxTuner        Tunr "uFx Tuner"    tuner     TunerPlugin.cpp)
-ws_separate_plugin(uFxTheCommander Cmdr "TheCommander" commander CommanderPlugin.cpp)
-ws_separate_plugin(uFxOxyde        Oxyd "Oxyde"        oxyde     OxydePlugin.cpp)
-ws_separate_plugin(uFxUfeq         Ufeq "uFEQ"         ufeq      UfeqPlugin.cpp)
-
 # Helper program that scans ONE VST3 file at a time, so a plugin that crashes or hangs while being scanned cannot take
 # The Workshop down with it (the helper is killed after 60 seconds and the plugin is dropped from the list).
 juce_add_gui_app(TheWorkshopScanner PRODUCT_NAME "TheWorkshopScanner" COMPANY_NAME "uFx")
