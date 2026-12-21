@@ -56,6 +56,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout SculptorProcessor::createLay
                                   juce::StringArray { "5 kHz", "10 kHz", "20 kHz" }, 1));
     l.add (fl ("hiatten",  "High Atten", { 0.f, 10.f, 0.1f }, 0.f, 1));
     l.add (fl ("tube",     "Tube",       { 0.f, 100.f, 0.1f }, 0.f, 0));
+
+    // gated decay (added in 0.3, kept last so the parameter order of older versions stays the same)
+    l.add (fl ("gate",     "Gate",       { 0.f, 100.f, 0.1f }, 0.f, 0));
     return l;
 }
 
@@ -65,7 +68,7 @@ SculptorProcessor::SculptorProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "STATE", createLayout())
 {
-    for (auto* id : { "attack", "decay", "predelay", "irmono", "irstart", "irlength", "irsize" })
+    for (auto* id : { "attack", "decay", "gate", "predelay", "irmono", "irstart", "irlength", "irsize" })
         apvts.addParameterListener (id, this);
     rebuildTimer.fn = [this] { rebuildIr(); };
 }
@@ -74,7 +77,7 @@ SculptorProcessor::~SculptorProcessor()
 {
     rebuildTimer.stopTimer();
     cancelPendingUpdate();
-    for (auto* id : { "attack", "decay", "predelay", "irmono", "irstart", "irlength", "irsize" })
+    for (auto* id : { "attack", "decay", "gate", "predelay", "irmono", "irstart", "irlength", "irsize" })
         apvts.removeParameterListener (id, this);
 }
 
@@ -433,6 +436,7 @@ void SculptorProcessor::rebuildIr()
             s.attackMs = get ("attack");
             s.predelayMs = get ("predelay");
             s.decayPercent = get ("decay");
+            s.gatePercent = get ("gate");
             s.forceMono = get ("irmono") > 0.5 || procChannels == 1;
             s.startMs = get ("irstart");
             s.lengthMs = get ("irlength") >= 19999.0 ? 0.0 : get ("irlength");
@@ -514,6 +518,8 @@ namespace
             { "Open Cab",       { { "decay", 70.f } } },
             { "Parallel Cab",   { { "mix", 50.f }, { "decay", 55.f } } },
             { "Room Bloom",     { { "attack", 25.f }, { "predelay", 20.f }, { "decay", 85.f }, { "mix", 35.f } } },
+            { "Gated Wall",     { { "decay", 72.f }, { "gate", 100.f }, { "mix", 35.f } } },
+            { "Half Gate",      { { "decay", 80.f }, { "gate", 55.f }, { "mix", 35.f } } },
             { "Air Lift",       { { "hiboost", 4.f }, { "hiboostfreq", 4.f }, { "bw", 6.f } } },
             { "Low Thump",      { { "lowboost", 6.f }, { "lowatten", 4.f }, { "lowfreq", 2.f } } },
             { "Silky Top",      { { "hiboost", 3.f }, { "hiboostfreq", 5.f }, { "bw", 8.f }, { "hiatten", 2.f }, { "hiattenfreq", 1.f } } },

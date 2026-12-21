@@ -76,7 +76,7 @@ private:
     juce::ToggleButton monoToggle { "Force mono IR" }, storeToggle { "Store IR in session" }, eqOn { "EQ on" };
     std::unique_ptr<ufx::PresetBar> presets;
     Selector eqPos, lowFreq, hiFreq, hiAttenFreq;
-    Knob mix, attack, decay, predelay, irStart, irLength, irSize, irLevel, output;
+    Knob mix, attack, decay, gate, predelay, irStart, irLength, irSize, irLevel, output;
     Knob lowBoost, lowAtten, hiBoost, bandwidth, hiAtten, tube;
 
     std::unique_ptr<BA> aMono, aEqOn;

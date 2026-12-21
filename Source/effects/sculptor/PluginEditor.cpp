@@ -88,7 +88,10 @@ SculptorEditor::SculptorEditor (SculptorProcessor& p)
     setupKnob (mix,      "mix",      "IR MIX",    " %");
     setupKnob (attack,   "attack",   "ATTACK",    " ms");
     setupKnob (decay,    "decay",    "DECAY",     " %");
+    setupKnob (gate,     "gate",     "GATE",      " %");
     setupKnob (predelay, "predelay", "PRE-DELAY", " ms");
+    decay.s.setTooltip ("How fast the tail dies away. With GATE up, this sets when the gate shuts (10 ms to 2 s)");
+    gate.s.setTooltip ("0 % = natural decay. Turn up to even out the tail and shut it off at the decay time; 100 % = a flat wall with a hard gate");
     setupKnob (irStart,  "irstart",  "START",     " ms");
     setupKnob (irLength, "irlength", "LENGTH",    "");
     setupKnob (irSize,   "irsize",   "SIZE",      " %");
@@ -343,8 +346,8 @@ void SculptorEditor::layout()
     {
         auto in = shapePanel.reduced (14, 8);
         in.removeFromTop (12);
-        const int w = in.getWidth() / 9;
-        Knob* ks[] { &mix, &irStart, &irLength, &irSize, &attack, &decay, &predelay, &irLevel, &output };
+        const int w = in.getWidth() / 10;
+        Knob* ks[] { &mix, &irStart, &irLength, &irSize, &attack, &decay, &gate, &predelay, &irLevel, &output };
         for (auto* k : ks)
         {
             auto cell = in.removeFromLeft (w);

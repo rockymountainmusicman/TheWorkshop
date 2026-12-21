@@ -16,7 +16,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | The Horseman | Clean-blend transparent overdrive |
 | uF76 | Optical compressor with a fast-attack panel |
 | The Steward | VU meter with automatic gain staging and a limiter |
-| The Sculptor | IR loader: mono, stereo or left / right pairs, whole folders of IRs, Start / Length / Size (the time of the IR), attack / decay shaping and a passive-style EQ; the IR is saved inside rigs, sessions and presets |
+| The Sculptor | IR loader: mono, stereo or left / right pairs, whole folders of IRs, Start / Length / Size (the time of the IR), attack / decay / gate shaping and a passive-style EQ; the IR is saved inside rigs, sessions and presets |
 | The Pool Deck EQ | Passive-style low/high program EQ combined with a three-section tube mid-range EQ, tube stage and live curve |
 | Trem~Gem | Two overlapping, panned tremolos |
 | MagVibe | Optical LED/LDR vibrato and tremolo |
@@ -73,6 +73,8 @@ preset includes the impulse responses themselves (when *Store IR in session* is 
   Pick one from the list or step with **<** and **>**.
 * **Store IR in session** (on by default) saves the IR itself, losslessly compressed, in sessions, rigs and presets.
 * **Start** (0 to 500 ms), **Length** (10 ms to 20 s, *Full*) and **Size** (50 to 200 %) change the time and duration of the IR.
+* **Gate** turns the decay into a wall / gated reverb: at 0 % the decay is natural; turned up, the tail is evened out and
+  shut off at the time set by **Decay** (10 ms to 2 s). 100 % = a flat wall with a hard edge. Presets *Gated Wall* and *Half Gate*.
 
 ## SpaceWheel
 Five impulse-response slots around a wheel and a motion program that moves the sound from one space to the next.

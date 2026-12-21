@@ -165,6 +165,54 @@ int main()
         std::printf ("IR time: trim %zu, length %zu, size x2 %zu, size x0.5 %zu samples\n", tr[0].size(), ln[0].size(), sz[0].size(), hz[0].size());
     }
 
+    // 9b. gated decay: the tail becomes a wall that is shut at the decay (gate) time
+    {
+        const double sr = 48000.0;
+        std::vector<std::vector<float>> ir (2, std::vector<float> (48000));
+        unsigned seed = 1;
+        for (size_t i = 0; i < ir[0].size(); ++i)
+            for (auto& c : ir)
+            {
+                seed = seed * 1664525u + 1013904223u;
+                c[i] = (float) ((((double) (seed >> 8) / 16777216.0) * 2.0 - 1.0) * std::exp (-6.9 * (double) i / sr));   // T60 = 1 s
+            }
+        auto rmsDb = [] (const std::vector<float>& x, size_t from, size_t len)
+        {
+            double e = 0.0;
+            for (size_t i = from; i < from + len && i < x.size(); ++i) e += (double) x[i] * x[i];
+            return 10.0 * std::log10 (e / (double) len + 1.0e-30);
+        };
+
+        IrShape off; off.decayPercent = 60.0;
+        IrShape zero = off; zero.gatePercent = 0.0;
+        CHECK (shapeIr (ir, sr, off)[0] == shapeIr (ir, sr, zero)[0], "gate at 0 % leaves the decay exactly as before");
+
+        IrShape w; w.decayPercent = 75.0; w.gatePercent = 100.0;
+        const double gt = gateTime (75.0);
+        auto g = shapeIr (ir, sr, w);
+        const size_t close = (size_t) std::llround (gt * sr);
+        const double early = rmsDb (g[0], 2400, 2400), late = rmsDb (g[0], close - 4800, 2400);
+        const double natEarly = rmsDb (ir[0], 2400, 2400), natLate = rmsDb (ir[0], close - 4800, 2400);
+        std::printf ("gate 100 %%, time %.0f ms: early %.1f dB, late %.1f dB (natural tail %.1f -> %.1f dB), %zu samples\n",
+                     gt * 1000.0, early, late, natEarly, natLate, g[0].size());
+        CHECK (std::abs (early - late) < 1.5, "a full gate holds the tail level (a wall)");
+        CHECK (g[0].size() == close && g[1].size() == close, "the IR ends where the gate shuts");
+        CHECK (std::abs (rmsDb (g[0], close - 720, 480) - late) < 2.0 && std::abs (g[0].back()) < 1.0e-3, "the gate closes with a hard (3 ms) but click-free edge");
+
+        IrShape half = w; half.gatePercent = 50.0;
+        auto h = shapeIr (ir, sr, half);
+        auto o = shapeIr (ir, sr, IrShape { 0, 0, 75.0 });                       // same decay setting, no gate
+        const double hFall = rmsDb (h[0], 2400, 2400) - rmsDb (h[0], 9600, 2400), oFall = rmsDb (o[0], 2400, 2400) - rmsDb (o[0], 9600, 2400);
+        const double wFall = rmsDb (g[0], 2400, 2400) - rmsDb (g[0], 9600, 2400);
+        std::printf ("fall 50-200 ms: no gate %.1f dB, gate 50 %% %.1f dB, gate 100 %% %.1f dB\n", oFall, hFall, wFall);
+        CHECK (hFall < oFall - 3.0 && hFall > wFall + 3.0, "a half gate is between the plain decay and the wall");
+        CHECK (h[0].size() == close, "a half gate also shuts at the gate time");
+
+        IrShape longer = w; longer.decayPercent = 100.0;
+        CHECK (shapeIr (ir, sr, longer)[0].size() == ir[0].size(), "a gate longer than the IR keeps all of it");
+        CHECK (gateTime (40.0) < gateTime (80.0), "lower decay = earlier gate");
+    }
+
     // 10. IR library: left / right pairs and folders
     {
         using namespace irlib;

@@ -160,6 +160,8 @@ struct IrShape
     double startMs = 0.0;        // trims this much off the start of the IR (before anything else)
     double lengthMs = 0.0;       // keeps this much of the IR (after the trim and size), with a short fade out; 0 = all of it
     double sizePercent = 100.0;  // stretches (> 100) or squeezes (< 100) the IR in time, like a bigger or smaller room / cab
+    double gatePercent = 0.0;    // 0 = natural / exponential decay; 100 = a wall: the tail is held level, then gated shut
+                                 // at the decay time (the classic gated reverb). In between morphs from one to the other.
 };
 
 // Resamples one channel by 'factor' (2 = twice as long) with linear interpolation (factor 0.25 .. 4).
@@ -185,6 +187,53 @@ inline std::vector<float> stretch (const std::vector<float>& x, double factor)
 
 // Time for the added decay envelope to fall by 60 dB. 100 % -> no envelope.
 inline double decayT60 (double percent) { return 2.0 * std::pow (0.005, 1.0 - std::min (std::max (percent, 0.0), 100.0) / 100.0); }
+
+// With the gate on, the decay knob sets the gate time (when the tail is shut off): 10 ms .. 2 s, the same scale as decayT60.
+inline double gateTime (double decayPercent) { return decayT60 (decayPercent); }
+
+// Turns the tail into a wall: evens out the IR's own decay by 'amount' (0..1, up to +36 dB of make-up), then closes the
+// gate at 'gateSec' with a release that gets shorter as the amount goes up (a slow fade at low amounts, a hard edge at 1).
+// The level detector runs on the sum of the channels so a stereo image stays as it is.
+inline void gateTail (std::vector<std::vector<float>>& out, double sampleRate, double gateSec, double amount)
+{
+    if (out.empty() || out[0].empty() || amount <= 0.0) return;
+    amount = std::min (amount, 1.0);
+    const size_t n = out[0].size();
+    const size_t close = std::min (n, std::max<size_t> (16, (size_t) std::llround (gateSec * sampleRate)));
+
+    // smoothed RMS envelope (centred 20 ms window)
+    std::vector<double> pw (n, 0.0);
+    for (const auto& c : out) for (size_t i = 0; i < n && i < c.size(); ++i) pw[i] += (double) c[i] * c[i] / (double) out.size();
+    const size_t half = std::max<size_t> (4, (size_t) (0.01 * sampleRate));
+    std::vector<double> csum (n + 1, 0.0);
+    for (size_t i = 0; i < n; ++i) csum[i + 1] = csum[i] + pw[i];
+    std::vector<double> env (close);
+    size_t peakAt = 0;
+    double peak = 0.0;
+    for (size_t i = 0; i < close; ++i)
+    {
+        const size_t a = i > half ? i - half : 0, b = std::min (n, i + half + 1);
+        env[i] = std::sqrt ((csum[b] - csum[a]) / (double) (b - a));
+        if (env[i] > peak) { peak = env[i]; peakAt = i; }
+    }
+
+    const double maxBoost = dbToLin (36.0 * amount), floorLevel = peak * 1.0e-6;
+    const size_t release = std::max<size_t> ((size_t) (0.003 * sampleRate),
+                                             (size_t) ((1.0 - amount) * (1.0 - amount) * 0.5 * (double) close));
+    const size_t releaseStart = close > release ? close - release : 0;
+    for (size_t i = 0; i < close; ++i)
+    {
+        double g = 1.0;
+        if (i > peakAt && peak > 0.0) g = std::min (maxBoost, std::pow (peak / std::max (env[i], floorLevel), amount));
+        if (i >= releaseStart)
+        {
+            const double r = std::cos (0.5 * pi * (double) (i - releaseStart + 1) / (double) (close - releaseStart));
+            g *= r * r;
+        }
+        for (auto& c : out) if (i < c.size()) c[i] = (float) (c[i] * g);
+    }
+    for (auto& c : out) if (c.size() > close) c.resize (close);   // the gate is shut: nothing after it
+}
 
 inline std::vector<std::vector<float>> shapeIr (const std::vector<std::vector<float>>& in, double sampleRate, const IrShape& s)
 {
@@ -224,8 +273,12 @@ inline std::vector<std::vector<float>> shapeIr (const std::vector<std::vector<fl
 
     const size_t pre = (size_t) std::llround (std::max (0.0, s.predelayMs) * 0.001 * sampleRate);
     const size_t attack = (size_t) std::llround (std::max (0.0, s.attackMs) * 0.001 * sampleRate);
-    const bool decay = s.decayPercent < 99.9;
-    const double k = decay ? 3.0 * std::log (10.0) / (decayT60 (s.decayPercent) * sampleRate) : 0.0;   // per-sample rate
+    // gated decay: the decay time becomes the gate time and the exponential decay fades out as the gate amount goes up
+    const double gate = std::min (std::max (s.gatePercent, 0.0), 100.0) / 100.0;
+    if (gate > 0.0) gateTail (out, sampleRate, gateTime (s.decayPercent), gate);
+
+    const bool decay = s.decayPercent < 99.9 && gate < 1.0;
+    const double k = decay ? (1.0 - gate) * (1.0 - gate) * 3.0 * std::log (10.0) / (decayT60 (s.decayPercent) * sampleRate) : 0.0;   // per-sample rate
 
     for (auto& ch : out)
     {
