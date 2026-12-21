@@ -3,6 +3,7 @@
 // a power-supply "sag" compression, and a small tone voicing. These are original approximations of how each tube type tends to
 // behave (headroom, symmetry, even/odd harmonic balance, compression); they are not circuit models of any specific make.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include "Adaa.h"
 
@@ -104,69 +105,61 @@ inline double transfer (double x, const Operating& o)
 
 // The tube's static curve as an ADAA table (Adaa.h), so the stage needs no oversampling. One table serves both channels;
 // it is rebuilt (about 0.25 ms) only when the tube, the wiring or the bias-dependent negative swing changes.
+// It also holds the curve's "describing function": the gain a sine of amplitude A gets through the curve at the current
+// operating point, used for the stage's high band (see Stage).
 class CurveTable
 {
 public:
-    // returns true when the table was rebuilt (the stages then call curveChanged)
+    static constexpr int kDfPoints = 240;
+    static constexpr double kDfMin = 1.0e-3, kDfDecades = 6.0;
+
+    // returns true when the curve table was rebuilt (the stages then call curveChanged)
     bool update (const Operating& o)
     {
-        if (o.m == model_ && o.pentode == pentode_ && std::abs (o.neg - neg_) < 1.0e-3) return false;
-        model_ = o.m; pentode_ = o.pentode; neg_ = o.neg;
-        const TubeModel& m = *o.m; const bool pen = o.pentode; const double neg = o.neg;
-        table.build ([&] (double v) { return rawCurve (v, m, pen, neg); }, 512.0, 0.5, 1024);
-        return true;
+        bool rebuilt = false;
+        if (o.m != model_ || o.pentode != pentode_ || std::abs (o.neg - neg_) >= 1.0e-3)
+        {
+            model_ = o.m; pentode_ = o.pentode; neg_ = o.neg;
+            const TubeModel& m = *o.m; const bool pen = o.pentode; const double neg = o.neg;
+            table.build ([&] (double v) { return rawCurve (v, m, pen, neg); }, 512.0, 0.5, 1024);
+            rebuilt = true;
+        }
+        if (rebuilt || std::abs (o.b - b_) >= 1.0e-4)
+        {
+            b_ = o.b;
+            for (int i = 0; i <= kDfPoints; ++i)
+            {
+                const double A = kDfMin * std::pow (10.0, i * kDfDecades / kDfPoints);
+                double acc = 0.0;
+                constexpr int n = 64;
+                for (int j = 0; j < n; ++j)
+                {
+                    const double s = std::sin (2.0 * pi * (j + 0.5) / n);
+                    acc += table.f (b_ + A * s) * s;
+                }
+                df[(size_t) i] = acc * 2.0 / n / A;
+            }
+        }
+        return rebuilt;
     }
     const ufx::adaa::TableCurve& curve() const { return table; }
 
+    // gain (output per input, in the curve's units) of a sine of amplitude A riding on the operating point
+    double sineGain (double A) const
+    {
+        if (A <= kDfMin) return df[0];
+        const double t = std::log10 (A / kDfMin) * kDfPoints / kDfDecades;
+        if (t >= kDfPoints) return df[kDfPoints] * (kDfMin * std::pow (10.0, kDfDecades)) / A;
+        const int i = (int) t;
+        return df[(size_t) i] + (df[(size_t) i + 1] - df[(size_t) i]) * (t - i);
+    }
+
 private:
     ufx::adaa::TableCurve table;
+    std::array<double, kDfPoints + 1> df {};
     const TubeModel* model_ = nullptr;
     bool pentode_ = false;
-    double neg_ = -1.0;
-};
-
-// One channel of the tube stage, at the host rate. With a CurveTable the curve is alias-suppressed (second-order ADAA);
-// without one it is the plain curve (as the editor and older tests use it).
-class Stage
-{
-public:
-    void prepare (double sampleRate)
-    {
-        fs = sampleRate;
-        atk = std::exp (-1.0 / (0.004 * fs));
-        rel = std::exp (-1.0 / (0.150 * fs));
-        env = 0.0;
-    }
-    void reset() { env = 0.0; primed = false; }
-
-    void setCurve (const CurveTable* t) { table = t; curve.table = t != nullptr ? &t->curve() : nullptr; if (primed) adaa.reprime (curve); }
-    void curveChanged() { if (primed && curve.table != nullptr) adaa.reprime (curve); }
-
-    double process (double x, const Operating& o)
-    {
-        // supply sag: the louder the output has been, the less the tube is pushed
-        const double kEff = o.k / (1.0 + o.sag * 2.0 * env);
-        const double u = kEff * x + o.b;
-        double c;
-        if (curve.table != nullptr && curve.table->ready())
-        {
-            if (! primed) { adaa.reset (curve, u); comp.reset (curve.f (u)); primed = true; }
-            c = comp.process (adaa.process (u, curve));
-        }
-        else c = rawCurve (u, *o.m, o.pentode, o.neg);
-        const double y = (c - o.fb) * o.norm;
-        const double a = std::abs (y);
-        env = a > env ? a + (env - a) * atk : a + (env - a) * rel;
-        return y;
-    }
-
-private:
-    double fs = 48000.0, atk = 0.99, rel = 0.999, env = 0.0;
-    const CurveTable* table = nullptr;
-    ufx::adaa::TableRef curve;
-    ufx::adaa::Adaa2 adaa;
-    ufx::adaa::Compensator comp;
-    bool primed = false;
+    double neg_ = -1.0, b_ = 1.0e9;
 };
 
 //==============================================================================
@@ -229,6 +222,96 @@ struct Biquad
         z2 = k.b2 * x - k.a2 * y;
         return y;
     }
+};
+
+// One channel of the tube stage, at the host rate. With a CurveTable the stage is alias-suppressed without oversampling:
+//  - the band below about 3 kHz goes through the tube curve with second-order ADAA, so its harmonics are full and clean;
+//  - the band above goes past the curve, scaled by the gain the curve gives a sine of the same level (so a loud 10 kHz
+//    tone is squashed just like a loud 1 kHz tone). Its harmonics would all lie above 20 kHz, where they could only fold
+//    back down as aliasing, so leaving them out removes that aliasing without changing what can be heard.
+// The two bands are an exact complementary pair (high = input - low), so at low levels the stage is flat.
+// Without a CurveTable it is the plain curve (as the editor and older tests use it).
+class Stage
+{
+public:
+    void prepare (double sampleRate)
+    {
+        fs = sampleRate;
+        atk = std::exp (-1.0 / (0.004 * fs));
+        rel = std::exp (-1.0 / (0.150 * fs));
+        env = 0.0;
+        lp1.k = lowPass (fs, kSplitHz); lp2.k = lowPass (fs, kSplitHz);
+        relCoef = std::exp (-1.0 / (0.030 * fs));
+        smoothCoef = 1.0 - std::exp (-1.0 / (0.005 * fs));
+        reset();
+    }
+    void reset() { env = 0.0; primed = false; lp1.reset(); lp2.reset(); hfMatch.reset(); loMatch.reset(); lvlAll = {}; lvlLo = {}; ceiling.reset(); }
+
+    void setCurve (const CurveTable* t) { table = t; curve.table = t != nullptr ? &t->curve() : nullptr; if (primed) adaa.reprime (curve); }
+    void curveChanged() { if (primed && curve.table != nullptr) adaa.reprime (curve); }
+
+    double process (double x, const Operating& o)
+    {
+        // supply sag: the louder the output has been, the less the tube is pushed
+        const double kEff = o.k / (1.0 + o.sag * 2.0 * env);
+        const double u = kEff * x + o.b;
+        double c;
+        if (curve.table != nullptr && curve.table->ready())
+        {
+            const double lo = lp2.process (lp1.process (x)), hi = x - lo;
+            const double uLo = kEff * lo + o.b;
+            if (! primed) { adaa.reset (curve, uLo); comp.reset (curve.f (uLo)); primed = true; }
+            c = comp.process (adaa.process (uLo, curve));
+
+            // levels of the whole signal and of the low band at the tube's input, smoothed so the gains move without ripple
+            const double gAll = table->sineGain (lvlAll.process (std::abs (kEff * x), relCoef, smoothCoef));
+            const double gLo  = table->sineGain (lvlLo.process (std::abs (kEff * lo), relCoef, smoothCoef));
+            // the high band gets the gain the whole signal would get; the low band's own gain is nudged to the same, so
+            // a tone near the split frequency (in both bands at once) comes out at the right level
+            c += kEff * (gAll * hfMatch.process (hi) + (gAll - gLo) * loMatch.process (lo));
+            // the high band rides on top of the low band's output, so catch the rare peak that would go past the tube's
+            // own ceiling (alias-suppressed too; untouched below about 1.3x the ceiling, where steady tones sit)
+            c = ceiling.process (c);
+        }
+        else c = rawCurve (u, *o.m, o.pentode, o.neg);
+        const double y = (c - o.fb) * o.norm;
+        const double a = std::abs (y);
+        env = a > env ? a + (env - a) * atk : a + (env - a) * rel;
+        return y;
+    }
+
+private:
+    static constexpr double kSplitHz = 3000.0;
+    double fs = 48000.0, atk = 0.99, rel = 0.999, env = 0.0;
+    Biquad lp1, lp2;
+    ufx::adaa::LinearMatch hfMatch, loMatch;
+
+    // Level of a signal for the gains, read as the amplitude of a sine with the same power (5 ms window), but never
+    // below half the recent peak (largest |sample| of the last 32, 30 ms release), so a sudden transient is not
+    // given the big small-signal gain.
+    struct Level
+    {
+        std::array<double, 32> win {};
+        int pos = 0;
+        double held = 0.0, ms = 0.0;
+        double process (double a, double rel, double msCoef)
+        {
+            win[(size_t) pos] = a; pos = (pos + 1) & 31;
+            double m = 0.0;
+            for (double v : win) m = std::max (m, v);
+            held = m > held ? m : m + (held - m) * rel;
+            ms += (a * a - ms) * msCoef;
+            return std::max (std::sqrt (2.0 * ms), 0.5 * held);
+        }
+    };
+    Level lvlAll, lvlLo;
+    ufx::adaa::Shaper<ufx::adaa::KneeLimit> ceiling { ufx::adaa::KneeLimit { 1.6, 0.8 } };
+    double relCoef = 0.999, smoothCoef = 0.02;
+    const CurveTable* table = nullptr;
+    ufx::adaa::TableRef curve;
+    ufx::adaa::Adaa2 adaa;
+    ufx::adaa::Compensator comp;
+    bool primed = false;
 };
 
 inline double magnitudeDb (const BiquadCoeffs& k, double fs, double f)
