@@ -42,13 +42,10 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
 private:
-    static constexpr int oversampleFactorLog2 = 3;   // 8x: the rectifier makes many harmonics
-    static constexpr int subBlock = 64;
+    static constexpr int subBlock = 16;      // samples between control updates
 
     octave::ChannelParams readParams() const;
 
-    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
-    int maxBlock = 512;   // largest chunk handed to the oversampler (hosts may send bigger blocks)
     octave::OctaveChannel channels[2];
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OctaveFuzzProcessor)

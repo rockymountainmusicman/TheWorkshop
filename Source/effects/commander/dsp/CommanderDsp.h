@@ -12,6 +12,7 @@
 // gain reduction. Sidechain high-pass keeps the low end from pumping, MIX gives parallel compression, LINK couples the sides.
 #include <algorithm>
 #include <cmath>
+#include "Adaa.h"
 
 namespace cmdr
 {
@@ -77,7 +78,7 @@ namespace cmdr
         void prepare (double sampleRate)
         {
             fs = sampleRate;
-            for (int c = 0; c < 2; ++c) { env[c] = -120.0; gr[c] = 0.0; sc[c].reset(); dc[c].reset(); }
+            for (int c = 0; c < 2; ++c) { env[c] = -120.0; gr[c] = 0.0; sc[c].reset(); dc[c].reset(); colourShaper[c].reset(); }
             update (p);
         }
 
@@ -111,13 +112,15 @@ namespace cmdr
                 gr[c] = target;
                 const double g = dbToGain (gr[c]);
                 double s = x[c] * g;
+                // the colour's distortion part, alias-suppressed without oversampling (ADAA, see Adaa.h); it runs every
+                // sample so its history stays continuous when the colour fades in and out
+                const double colour = colourShaper[c].process (s);
 
                 // FET colour: second and third harmonics that grow with the gain reduction
                 const double k = p.colour * (0.25 + std::min (1.0, -gr[c] / 20.0)) * (p.ratio == kNumRatios - 1 ? 1.6 : 1.0);
                 if (k > 0.0)
                 {
-                    const double sc2 = std::clamp (s, -2.0, 2.0);
-                    s = s + k * (0.12 * sc2 * sc2 - 0.08 * sc2 * sc2 * sc2);
+                    s = s + k * colour;        // = k (0.12 c^2 - 0.08 c^3), c = s clamped to +-2
                     s = dc[c].process (s);
                 }
                 y[c] = s * outG;
@@ -135,5 +138,6 @@ namespace cmdr
         double fs = 48000.0, aAtt = 0.0, aRel = 0.0, aRelFast = 0.0, inG = 1.0, outG = 1.0;
         double env[2] { -120.0, -120.0 }, gr[2] {}, lastGr = 0.0;
         OnePoleHp sc[2], dc[2];
+        ufx::adaa::Shaper<ufx::adaa::PolyColour> colourShaper[2];
     };
 }

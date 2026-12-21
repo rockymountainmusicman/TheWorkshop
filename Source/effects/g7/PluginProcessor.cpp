@@ -41,14 +41,13 @@ std::array<double, g7::kNumSliders> TheG7Processor::readPositions() const
 
 void TheG7Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    // No oversampling: the op-amp clipping is alias-suppressed with ADAA and the bands are pre-warped (see G7Dsp.h),
+    // so the circuit runs at the host rate with no latency.
     maxBlock = juce::jmax (64, samplesPerBlock);
-    oversampling = std::make_unique<juce::dsp::Oversampling<float>> (
-        2, oversampleLog2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
-    oversampling->initProcessing ((size_t) maxBlock);
-    setLatencySamples ((int) std::ceil (oversampling->getLatencyInSamples()));
+    setLatencySamples (0);
 
     current = readPositions();
-    eq.prepare (sampleRate * (1 << oversampleLog2));
+    eq.prepare (sampleRate);
     eq.setPositions (current);
     eq.reset();
     smoothCoeff = 1.0 - std::exp (-(double) subBlock / (0.03 * sampleRate));   // about 30 ms to follow a slider
@@ -58,46 +57,36 @@ void TheG7Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 {
     juce::ScopedNoDenormals noDenormals;
     const int numCh = juce::jmin (buffer.getNumChannels(), 2);
-    if (numCh == 0 || oversampling == nullptr) return;
+    if (numCh == 0) return;
 
     if (getTotalNumInputChannels() == 1 && numCh == 2)       // mono in, stereo out: same signal on both sides
         buffer.copyFrom (1, 0, buffer, 0, 0, buffer.getNumSamples());
 
     const auto target = readPositions();
     eq.drive = 0.0;
-    const size_t os = (size_t) 1 << oversampleLog2;
 
-    // never hand the oversampler more than it was prepared for
-    juce::dsp::AudioBlock<float> full (buffer);
-    for (size_t pos = 0; pos < full.getNumSamples(); pos += (size_t) maxBlock)
+    const int total = buffer.getNumSamples();
+    for (int start = 0; start < total; start += subBlock)
     {
-        const size_t len = std::min ((size_t) maxBlock, full.getNumSamples() - pos);
-        auto in = full.getSubsetChannelBlock (0, (size_t) numCh).getSubBlock (pos, len);
-        auto up = oversampling->processSamplesUp (in);
-
-        for (size_t start = 0; start < up.getNumSamples(); start += (size_t) subBlock * os)
+        // sliders glide to where they were moved (the circuit is rebuilt only when something actually changed)
+        bool moving = false;
+        for (int i = 0; i < g7::kNumSliders; ++i)
         {
-            // sliders glide to where they were moved (the circuit is rebuilt only when something actually changed)
-            bool moving = false;
-            for (int i = 0; i < g7::kNumSliders; ++i)
-            {
-                auto& c = current[(size_t) i];
-                const double t = target[(size_t) i];
-                if (c == t) continue;
-                c += (t - c) * smoothCoeff;
-                if (std::abs (t - c) < 1.0e-4) c = t;
-                moving = true;
-            }
-            if (moving) eq.setPositions (current);
-
-            const size_t end = std::min (up.getNumSamples(), start + (size_t) subBlock * os);
-            for (int c = 0; c < numCh; ++c)
-            {
-                auto* d = up.getChannelPointer ((size_t) c);
-                for (size_t i = start; i < end; ++i) d[i] = (float) eq.processSample (c, (double) d[i]);
-            }
+            auto& c = current[(size_t) i];
+            const double t = target[(size_t) i];
+            if (c == t) continue;
+            c += (t - c) * smoothCoeff;
+            if (std::abs (t - c) < 1.0e-4) c = t;
+            moving = true;
         }
-        oversampling->processSamplesDown (in);
+        if (moving) eq.setPositions (current);
+
+        const int end = juce::jmin (total, start + subBlock);
+        for (int c = 0; c < numCh; ++c)
+        {
+            auto* d = buffer.getWritePointer (c);
+            for (int i = start; i < end; ++i) d[i] = (float) eq.processSample (c, (double) d[i]);
+        }
     }
 
     if (numCh == 1 && buffer.getNumChannels() > 1) buffer.copyFrom (1, 0, buffer, 0, 0, buffer.getNumSamples());

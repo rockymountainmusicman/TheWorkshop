@@ -22,9 +22,11 @@ static double gainDb (g7::Eq& eq, double fs, double hz, double amp = 0.01)
     return 10.0 * std::log10 (out2 / in2);
 }
 
-int main()
+// The circuit runs at the host rate (no oversampling: the bands are pre-warped and the clipping uses ADAA), so every
+// check runs at the usual host rates.
+static void runAt (double fs)
 {
-    const double fs = 96000.0;                       // the processor runs the circuit at 2x the host rate
+    std::printf ("--- %.0f Hz\n", fs);
     g7::Eq eq;
     eq.prepare (fs);
 
@@ -122,6 +124,11 @@ int main()
         CHECK (std::isfinite (peak) && peak < 4.0, "slider sweep peak %.2f", peak);
     }
 
+}
+
+int main()
+{
+    for (double fs : { 44100.0, 48000.0, 96000.0 }) runAt (fs);
     std::printf (failures == 0 ? "All G7 checks passed\n" : "Some G7 checks failed\n");
     return failures == 0 ? 0 : 1;
 }

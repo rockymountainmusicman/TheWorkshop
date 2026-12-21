@@ -4,6 +4,7 @@
 // These are original approximations of the circuit behaviour, not models of any particular unit.
 #include <algorithm>
 #include <cmath>
+#include "Adaa.h"
 
 namespace pooldeck
 {
@@ -180,6 +181,26 @@ struct Tube
         if (drive <= 0.0) return x;
         const double g = 1.0 + 5.0 * drive, bias = 0.12 * drive;
         return (std::tanh (g * x + bias) - std::tanh (bias)) / (g * (1.0 - std::tanh (bias) * std::tanh (bias)));
+    }
+};
+
+// The same stage, stateful and alias-suppressed without oversampling (second-order ADAA on the tanh, see Adaa.h).
+// Use this one on audio; Tube::process stays for drawing the curve.
+struct TubeStage
+{
+    ufx::adaa::Shaper<ufx::adaa::Tanh> shaper[2];
+    bool primed[2] {};
+
+    void reset() { primed[0] = primed[1] = false; }
+
+    double process (int channel, double x, double drive)
+    {
+        const int c = channel & 1;
+        if (drive <= 0.0) { primed[c] = false; return x; }
+        const double g = 1.0 + 5.0 * drive, bias = 0.12 * drive, tb = std::tanh (bias);
+        const double u = g * x + bias;
+        if (! primed[c]) { shaper[c].reset (u); primed[c] = true; }
+        return (shaper[c].process (u) - tb) / (g * (1.0 - tb * tb));
     }
 };
 }

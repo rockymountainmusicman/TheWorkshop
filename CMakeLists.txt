@@ -253,6 +253,10 @@ add_executable(WorkshopLaneTest tests/LaneTest.cpp)
 target_include_directories(WorkshopLaneTest PRIVATE Source)
 add_test(NAME WorkshopLaneTest COMMAND WorkshopLaneTest)
 
+# anti-aliasing (ADAA) helper: antiderivatives, alias level, flat response
+add_executable(WorkshopAdaaTest tests/AdaaTest.cpp)
+add_test(NAME WorkshopAdaaTest COMMAND WorkshopAdaaTest)
+
 # the DSP tests that came with the effects' own repositories
 foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer Commander Oxyde Ufeq Sculptor SpaceWheel GateKeeper Quiet)
     string(TOLOWER ${fx} fxdir)

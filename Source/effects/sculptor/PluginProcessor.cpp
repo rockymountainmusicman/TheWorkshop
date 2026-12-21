@@ -202,7 +202,7 @@ void SculptorProcessor::processChunk (juce::AudioBuffer<float>& b)
         {
             float* d = x.getWritePointer (c);
             for (int i = 0; i < n; ++i)
-                d[i] = (float) sculpt::Tube::process (eq.process (c, (double) d[i]), (double) tubeAmount);
+                d[i] = (float) tube.process (c, eq.process (c, (double) d[i]), (double) tubeAmount);
         }
     };
 

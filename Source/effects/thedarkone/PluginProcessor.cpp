@@ -77,14 +77,13 @@ dark::Settings TheDarkOneProcessor::readSettings() const
 
 void TheDarkOneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    // No oversampling: the transformer curves are alias-suppressed with ADAA (dsp/Adaa.h), so there is no latency.
     maxBlock = juce::jmax (64, samplesPerBlock);
-    oversampling = std::make_unique<juce::dsp::Oversampling<float>> (2, oversampleLog2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
-    oversampling->initProcessing ((size_t) maxBlock);
-    setLatencySamples ((int) std::ceil (oversampling->getLatencyInSamples()));
-    comp.prepare (sampleRate * (1 << oversampleLog2));
+    setLatencySamples (0);
+    comp.prepare (sampleRate);
     comp.setSettings (readSettings());
-    for (auto* v : { &bufL, &bufR, &dryL, &dryR }) v->assign ((size_t) maxBlock << oversampleLog2, 0.0);
-    bypassSm.reset (sampleRate * (1 << oversampleLog2), 0.02);
+    for (auto* v : { &bufL, &bufR, &dryL, &dryR }) v->assign ((size_t) maxBlock, 0.0);
+    bypassSm.reset (sampleRate, 0.02);
     bypassSm.setCurrentAndTargetValue (raw (apvts, "bypass") > 0.5f ? 1.0f : 0.0f);
 }
 
@@ -92,42 +91,34 @@ void TheDarkOneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 {
     juce::ScopedNoDenormals noDenormals;
     const int numCh = juce::jmin (buffer.getNumChannels(), 2);
-    if (numCh == 0 || oversampling == nullptr) return;
+    if (numCh == 0 || bufL.empty()) return;
     if (getTotalNumInputChannels() == 1 && buffer.getNumChannels() > 1) buffer.copyFrom (1, 0, buffer, 0, 0, buffer.getNumSamples());
 
     comp.setSettings (readSettings());
     bypassSm.setTargetValue (raw (apvts, "bypass") > 0.5f ? 1.0f : 0.0f);
 
     float pk = outPeak.load();
-    juce::dsp::AudioBlock<float> full (buffer);
-    for (size_t pos = 0; pos < full.getNumSamples(); pos += (size_t) maxBlock)
+    const int total = buffer.getNumSamples();
+    for (int pos = 0; pos < total; pos += maxBlock)      // hosts may send bigger blocks than announced
     {
-        const size_t len = std::min ((size_t) maxBlock, full.getNumSamples() - pos);
-        auto in = full.getSubsetChannelBlock (0, (size_t) numCh).getSubBlock (pos, len);
-        auto up = oversampling->processSamplesUp (in);
-        const size_t n = up.getNumSamples();
-        for (size_t i = 0; i < n; ++i)
+        const int n = juce::jmin (maxBlock, total - pos);
+        float* L = buffer.getWritePointer (0) + pos;
+        float* R = buffer.getWritePointer (numCh > 1 ? 1 : 0) + pos;
+        for (int i = 0; i < n; ++i)
         {
-            bufL[i] = dryL[i] = up.getSample (0, (int) i);
-            bufR[i] = dryR[i] = up.getSample (numCh > 1 ? 1 : 0, (int) i);
+            bufL[(size_t) i] = dryL[(size_t) i] = L[i];
+            bufR[(size_t) i] = dryR[(size_t) i] = R[i];
         }
 
-        // fully bypassed: the signal only passes the oversampler (same latency, so switching does not jump)
         const bool bypassed = ! bypassSm.isSmoothing() && bypassSm.getTargetValue() > 0.5f;
-        if (! bypassed) comp.process (bufL.data(), bufR.data(), (int) n);
-        for (size_t i = 0; i < n; ++i)
+        if (! bypassed) comp.process (bufL.data(), bufR.data(), n);
+        for (int i = 0; i < n; ++i)
         {
-            const float b = bypassSm.getNextValue();                  // the smoother runs at the oversampled rate
-            const double l = b * dryL[i] + (1.0 - b) * bufL[i], r = b * dryR[i] + (1.0 - b) * bufR[i];
-            up.setSample (0, (int) i, (float) l);
-            if (numCh > 1) up.setSample (1, (int) i, (float) r);
-        }
-        oversampling->processSamplesDown (in);
-
-        for (int c = 0; c < numCh; ++c)
-        {
-            const float* d = in.getChannelPointer ((size_t) c);
-            for (size_t i = 0; i < len; ++i) pk = juce::jmax (pk, std::abs (d[i]));
+            const float b = bypassSm.getNextValue();
+            const double l = b * dryL[(size_t) i] + (1.0 - b) * bufL[(size_t) i], r = b * dryR[(size_t) i] + (1.0 - b) * bufR[(size_t) i];
+            L[i] = (float) l;
+            if (numCh > 1) R[i] = (float) r;
+            pk = juce::jmax (pk, std::abs ((float) l), numCh > 1 ? std::abs ((float) r) : 0.0f);
         }
     }
     if (numCh == 1 && buffer.getNumChannels() > 1) buffer.copyFrom (1, 0, buffer, 0, 0, buffer.getNumSamples());

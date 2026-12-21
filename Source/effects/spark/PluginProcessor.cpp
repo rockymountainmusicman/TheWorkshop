@@ -61,15 +61,9 @@ void SparkProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     }
     lastFreq = -1.0f;
 
-    oversampler.initProcessing ((size_t) maxBlock);
-    oversampler.reset();
-
-    const int latency = (int) std::lround (oversampler.getLatencyInSamples());
-    setLatencySamples (latency);
-    dryDelay.prepare (spec);
-    dryDelay.setMaximumDelayInSamples (juce::jmax (64, latency + 8));
-    dryDelay.setDelay ((float) latency);
-    dryDelay.reset();
+    // No oversampling: the saturator is alias-suppressed with ADAA (Adaa.h), so there is no latency either.
+    setLatencySamples (0);
+    for (int ch = 0; ch < kMaxChannels; ++ch) { sat[ch].reset(); dryMatch[ch].reset(); }
 
     dryBuf.setSize (kMaxChannels, maxBlock);
     wetBuf.setSize (kMaxChannels, maxBlock);
@@ -77,7 +71,7 @@ void SparkProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     driveSm.reset (sr, 0.03);   driveSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain ((float) *pDrive));
     amountSm.reset (sr, 0.03);  amountSm.setCurrentAndTargetValue (*pAmount * 0.01f);
     outSm.reset (sr, 0.03);     outSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain ((float) *pOut));
-    biasSm.reset (sr * 4.0, 0.03); biasSm.setCurrentAndTargetValue (*pChar * 0.01f * 0.9f);
+    biasSm.reset (sr, 0.03); biasSm.setCurrentAndTargetValue (*pChar * 0.01f * 0.9f);
 }
 
 void SparkProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -135,26 +129,23 @@ void SparkProcessor::processChunk (juce::dsp::AudioBlock<float> block)
         for (int ch = 0; ch < nch; ++ch) wet.getChannelPointer ((size_t) ch)[i] *= g;
     }
 
-    // 3) saturate at 4x sample rate (keeps the new harmonics from folding back as aliasing)
-    auto up = oversampler.processSamplesUp (wet);
-    const int nUp = (int) up.getNumSamples();
-    for (int i = 0; i < nUp; ++i)
+    // 3) saturate, alias-suppressed without oversampling (ADAA keeps the new harmonics from folding back as aliasing)
+    for (int i = 0; i < n; ++i)
     {
         const float b = biasSm.getNextValue();          // 0 = symmetric (odd harmonics), up = asymmetric (even harmonics)
         const float tb = std::tanh (b);
         const float norm = 1.0f / (1.0f - tb * tb);     // keeps small-signal gain at 1
         for (int ch = 0; ch < nch; ++ch)
         {
-            auto* d = up.getChannelPointer ((size_t) ch);
-            d[i] = (std::tanh (d[i] + b) - tb) * norm;
+            auto* d = wet.getChannelPointer ((size_t) ch);
+            d[i] = (float) ((sat[ch].process ((double) d[i] + b) - tb) * norm);
         }
     }
-    oversampler.processSamplesDown (wet);
 
     // 4) remove DC and anything below the chosen frequency that the saturator created
     hpOut.process (juce::dsp::ProcessContextReplacing<float> (wet));
 
-    // 5) mix: dry (delay-matched) + amount * exciter, then output gain
+    // 5) mix: dry (phase-matched) + amount * exciter, then output gain
     float peak = 0.0f;
     for (int i = 0; i < n; ++i)
     {
@@ -162,8 +153,7 @@ void SparkProcessor::processChunk (juce::dsp::AudioBlock<float> block)
         const float o = outSm.getNextValue();
         for (int ch = 0; ch < nch; ++ch)
         {
-            dryDelay.pushSample (ch, dryBuf.getReadPointer (ch)[i]);
-            const float d = dryDelay.popSample (ch);
+            const float d = (float) dryMatch[ch].process (dryBuf.getReadPointer (ch)[i]);
             const float w = wet.getChannelPointer ((size_t) ch)[i] * a;
             peak = juce::jmax (peak, std::abs (w));
             block.getChannelPointer ((size_t) ch)[i] = (listen ? w : d + w) * o;

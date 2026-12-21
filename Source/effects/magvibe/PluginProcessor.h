@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "Adaa.h"
 
 // MagVibe: circuit model of an optical vibrato/tremolo pedal.
 //   Q2 phase-shift oscillator  ->  LED (current set by the Depth pot)  ->  LDR (slow, vactrol-like lag)
@@ -56,6 +57,8 @@ private:
     double lfoPhase = 0.0;
     float light = 0.0f;                         // LDR illumination state (mA-equivalent, lagged)
     double vC2[kMaxCh] {}, i2p[kMaxCh] {}, vC3[kMaxCh] {}, i3p[kMaxCh] {};
+    // Q1's asymmetric clipping, alias-suppressed without oversampling (second-order ADAA, see Adaa.h)
+    ufx::adaa::Shaper<ufx::adaa::AsymSoftLimit> q1[kMaxCh] { { ufx::adaa::AsymSoftLimit { 2.7, 6.0 } }, { ufx::adaa::AsymSoftLimit { 2.7, 6.0 } } };
     juce::SmoothedValue<float> mixSm, levelSm, driveSm;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MagVibeProcessor)

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "Adaa.h"
 
 namespace octave
 {
@@ -151,6 +152,39 @@ private:
     double v = 0.45;
 };
 
+// The rectifier's curve (output above its resting point, for every input swing), solved from the same circuit
+// equation; the ADAA table below (shared by all channels) holds it together with Q3's clip.
+inline double rectifierCurve (double s, const RectifierBias& b)
+{
+    using namespace parts;
+    const double nVt = diodeN * thermalV;
+    const double A = b.A0 - s, B = b.B0 + s;
+    double v = b.N0;
+    for (int it = 0; it < 200; ++it)
+    {
+        const double e1 = std::exp (std::clamp ((A - v) / nVt, -60.0, 60.0));
+        const double e2 = std::exp (std::clamp ((B - v) / nVt, -60.0, 60.0));
+        const double f  = diodeIs * (e1 - 1.0) + diodeIs * (e2 - 1.0) - v / R17;
+        const double df = -diodeIs / nVt * (e1 + e2) - 1.0 / R17;
+        const double dv = std::clamp (-f / df, -0.5, 0.5);
+        v += dv;
+        if (std::abs (dv) < 1.0e-13) break;
+    }
+    return v - b.N0;
+}
+
+inline const ufx::adaa::TableCurve& splitterAndRectifierTable()
+{
+    static const ufx::adaa::TableCurve t = []
+    {
+        const RectifierBias b = solveRectifierBias();
+        // Q3's clip and the rectifier together, as one curve: ADAA on the pair avoids the aliasing the clip would
+        // otherwise hand to the rectifier
+        ufx::adaa::TableCurve c; c.build ([&] (double v) { return rectifierCurve (asymClip (v, 1.75, 2.3), b); }, 64.0, 0.05, 4096); return c;
+    }();
+    return t;
+}
+
 // ------------------------------- the effect --------------------------------
 struct ChannelParams
 {
@@ -178,6 +212,10 @@ public:
         c12HP.setHighpass (rcCorner (R21, C12), fs);                     // ~11 Hz
 
         rectifier.prepare (solveRectifierBias());
+        // The gain stage's clip keeps ADAA's gentle top-end roll-off (no compensator): it is followed by the stage's own
+        // 9 kHz bandwidth limit anyway, and leaving it out measured 4 dB less aliasing. The last curve is compensated,
+        // so the pedal's top end stays as it was.
+        clipQ12.compensate = false;
         reset();
         current = target;
         bypassMix = target.active ? 1.0 : 0.0;
@@ -188,11 +226,12 @@ public:
     {
         inHP.reset(); inLP.reset(); stageLP.reset(); c6HP.reset();
         c10HP.reset(); c11HP.reset(); c12HP.reset(); rectifier.reset();
+        clipQ12.reset(); octave.reset();
     }
 
     void setTarget (const ChannelParams& p) { target = p; }
 
-    // call every ~64 oversampled samples
+    // call every ~16 samples
     void updateCoefficients()
     {
         const double s = 0.2;
@@ -206,21 +245,21 @@ public:
     }
 
     // x: audio in full-scale units. Returns audio in full-scale units.
+    // The two transistor clips and the rectifier are alias-suppressed with second-order ADAA (Adaa.h), so the circuit
+    // runs at the host rate.
     double process (double x)
     {
         // map FS to volts (roughly guitar level), then through the circuit
         double v = inLP.process (inHP.process (x * 0.5 * current.inGain));
 
         // Q1/Q2 gain stage, then transistor-ish asymmetric clipping
-        v = asymClip (v * gainLin, 2.0, 3.0);
+        v = clipQ12.process (v * gainLin);                 // asymClip (v, 2.0, 3.0)
         v = stageLP.process (v);
         v = c6HP.process (v);
 
-        // Q3 phase splitter: limited headroom, asymmetric
-        const double s = asymClip (v, 1.75, 2.3);
-
-        // diodes + R17: full-wave rectifier
-        const double n = rectifier.process (s) - rectifier.getBias().N0;
+        // Q3 phase splitter (limited headroom, asymmetric: asymClip (v, 1.75, 2.3)), then the diodes + R17, a
+        // full-wave rectifier (rectifier.process (s) - N0): one alias-suppressed curve for the two
+        const double n = octave.process (v);
 
         // C10 -> VOLUME -> C11 -> Q4 buffer -> C12
         double w = c12HP.process (c11HP.process (c10HP.process (n)));
@@ -240,7 +279,10 @@ private:
     ChannelParams target, current;
     double bypassMix = 1.0, gainLin = 10.0;
     OnePole inHP, inLP, stageLP, c6HP, c10HP, c11HP, c12HP;
-    Rectifier rectifier;
+    Rectifier rectifier;                             // the plain rectifier (kept for the tests)
+    ufx::adaa::Shaper<ufx::adaa::AsymSoftLimit> clipQ12 { { 2.0, 3.0 } };
+    ufx::adaa::Shaper<ufx::adaa::TableRef> octave { { &splitterAndRectifierTable() } };
+
 };
 
 } // namespace octave

@@ -45,11 +45,9 @@ public:
     std::atomic<float> drive { 0.0f };     // how hard the op-amps are driven (1 = at the clip point), for the editor's light
 
 private:
-    static constexpr int oversampleLog2 = 1;    // 2x: keeps the top band where the parts put it
     static constexpr int subBlock = 32;         // host samples between slider updates
 
     g7::Eq eq;
-    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
     std::array<double, g7::kNumSliders> current {};
     double smoothCoeff = 0.1;
     int maxBlock = 512;

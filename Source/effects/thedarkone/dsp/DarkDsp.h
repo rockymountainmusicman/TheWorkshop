@@ -12,12 +12,13 @@
 //   Transformers  Nickel: cleanest, natural lows, a touch of air. Iron: a Class-A stage with even harmonics and a lift around
 //             110 Hz. Steel: the most colour, low-frequency core saturation and a lift around 40 Hz. Transformer saturation grows
 //             as the level rises and is strongest in the lows, as in real iron.
-// Stereo (one gain reduction for both sides, from the louder) or dual mono (each side its own). Runs at the processor's
-// oversampled rate. 0 dBFS = +18 dBu: the transformers start to colour above about -12 dBFS.
+// Stereo (one gain reduction for both sides, from the louder) or dual mono (each side its own). Runs at the host rate:
+// the transformer curves are alias-suppressed with ADAA (Adaa.h) instead of oversampling. 0 dBFS = +18 dBu: the transformers start to colour above about -12 dBFS.
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <algorithm>
+#include "Adaa.h"
 
 namespace dark
 {
@@ -185,7 +186,10 @@ namespace dark
                 for (int c = 0; c < 2; ++c)
                 {
                     const double y = transformer (ch[(size_t) c], x[c]);
-                    const double o = (mix * y + (1.0 - mix) * dry[c]) * out;
+                    // the dry side through the same (flat) linear response as the saturating wet side, so the blend
+                    // does not comb at high frequencies
+                    const double d = ch[(size_t) c].dryMatch.process (dry[c]);
+                    const double o = (mix * y + (1.0 - mix) * d) * out;
                     (c == 0 ? l : r)[i] = o;
                 }
             }
@@ -220,6 +224,10 @@ namespace dark
             double optoFast = 0, optoSlow = 0, optoMemory = 0;
             double discFast = 0, discSlow = 0, discMemory = 0;
             double low = 0;                                   // low band for the core saturation
+            ufx::adaa::Shaper<ufx::adaa::TanhResidual> core;
+            ufx::adaa::Shaper<ufx::adaa::Square> evenBend;
+            ufx::adaa::Shaper<ufx::adaa::KneeLimit> limit { ufx::adaa::KneeLimit { 1.6, 0.8 } };
+            ufx::adaa::LinearMatch dryMatch;
         };
 
         double coeff (double seconds) const { return 1.0 - std::exp (-1.0 / (std::max (seconds, 1e-6) * fs)); }
@@ -263,11 +271,14 @@ namespace dark
             const double aLow = 1.0 - std::exp (-2 * kPi * 160.0 / fs);
             c.low += (x - c.low) * aLow;
             const double d = drive[t];
-            double y = x - c.low + std::tanh (c.low * d) / d;
-            y += even[t] * y * y;
+            // every curve is alias-suppressed without oversampling (second-order ADAA, see Adaa.h). The two colour
+            // stages add only their distortion part through ADAA, so the clean signal keeps its exact phase.
+            if (c.core.curve.d != d) { c.core.curve.d = d; c.core.curveChanged(); }
+            double y = x + c.core.process (c.low);               // = x - low + tanh (low d) / d
+            y += even[t] * c.evenBend.process (y);               // = y + even y^2
             y = c.dcBlock.process (y);
             y = c.eq2.process (c.eq1.process (y));
-            return headroom (y);
+            return c.limit.process (y);                          // = headroom (y)
         }
 
         // the output stage: clean up to about +20 dBu, then a smooth knee to its +22 dBu limit

@@ -31,6 +31,32 @@ inline float evalShape (int shape, float ph, const float* table)
     }
 }
 
+// PolyBLEP: the two-sample residual of a band-limited unit step, t = phase since the step, dt = phase per sample.
+inline float polyBlep (float t, float dt)
+{
+    if (dt <= 0.0f) return 0.0f;
+    t -= std::floor (t);
+    if (t < dt)        { const float x = t / dt;          return x + x - x * x - 1.0f; }
+    if (t > 1.0f - dt) { const float x = (t - 1.0f) / dt; return x * x + x + x + 1.0f; }
+    return 0.0f;
+}
+
+// The same as evalShape, but with the jumps of Square and the saws band-limited, so a fast square or saw tremolo
+// lands its edges between samples instead of snapping them to the sample grid (that snapping is what aliases).
+inline float evalShapeBl (int shape, float ph, float dt, const float* table)
+{
+    ph -= std::floor (ph);
+    float v = evalShape (shape, ph, table);
+    switch (shape)
+    {
+        case Square:  v += 0.5f * polyBlep (ph, dt) - 0.5f * polyBlep (ph + 0.5f, dt); break;
+        case SawUp:   v -= 0.5f * polyBlep (ph, dt); break;
+        case SawDown: v += 0.5f * polyBlep (ph, dt); break;
+        default: break;
+    }
+    return v;
+}
+
 // Length of one note in quarter-note beats. div: 0..7 = 4/1 2/1 1/1 1/2 1/4 1/8 1/16 1/32; feel: 0 straight, 1 triplet, 2 dotted
 inline double noteBeats (int div, int feel)
 {

@@ -11,13 +11,15 @@
 // and four tape speeds, 3.75, 7.5, 15 and 30 ips. Slower tape: the head bump moves down, the top end rolls off earlier,
 // more hiss and more wow; faster tape: more headroom, extended top, tighter bass.
 //
-// Chain: input drive > record pre-emphasis > tape saturation (soft, asymmetric, with a little magnetic memory)
+// Chain: input drive > record pre-emphasis > tape saturation (soft, asymmetric, with a little magnetic memory;
+//        alias-suppressed with second-order ADAA, so no oversampling is needed)
 //        > playback de-emphasis > head bump and low-end loss > high-frequency loss > wow and flutter > hiss > output.
 // The wow / flutter delay line adds a fixed latency (kLatencyMs), reported to the host, whether wow is used or not.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "Adaa.h"
 
 namespace oxyde
 {
@@ -111,6 +113,33 @@ namespace oxyde
         return y * headroom;
     }
 
+    // The same transfer, alias-suppressed without oversampling: second-order ADAA on both curves (see Adaa.h). The
+    // even-harmonic curve tanh (u^2 / 2) has no closed-form antiderivative, so it uses one shared table.
+    inline const ufx::adaa::TableCurve& evenCurveTable()
+    {
+        static const ufx::adaa::TableCurve t = [] { ufx::adaa::TableCurve c; c.build ([] (double u) { return std::tanh (u * u * 0.5); }, 64.0, 0.5); return c; }();
+        return t;
+    }
+
+    struct TapeSaturator
+    {
+        ufx::adaa::Adaa2 odd, even;
+        ufx::adaa::Compensator comp;
+        ufx::adaa::Tanh tanhCurve;
+        ufx::adaa::TableRef evenCurve { &evenCurveTable() };
+        double mem = 0.0;
+
+        void reset() { odd.reset (tanhCurve); even.reset (evenCurve); comp.reset(); mem = 0.0; }
+
+        double process (double x, double headroom, double asym, double memAmt)
+        {
+            const double u = x / headroom + memAmt * mem;
+            const double y = comp.process (odd.process (u, tanhCurve) + asym * even.process (u, evenCurve));
+            mem = 0.9 * mem + 0.1 * (y - u * 0.8);
+            return y * headroom;
+        }
+    };
+
     class Tape
     {
     public:
@@ -131,7 +160,7 @@ namespace oxyde
             for (int c = 0; c < 2; ++c)
             {
                 pre[c].reset(); de[c].reset(); bumpF[c].reset(); lowCut[c].reset(); hf1[c].reset(); hf2[c].reset(); hissF[c].reset();
-                mem[c] = 0.0; dcX[c] = dcY[c] = 0.0;
+                sat[c].reset(); dcX[c] = dcY[c] = 0.0;
                 std::fill (line[c].begin(), line[c].end(), 0.0f);
                 std::fill (dry[c].begin(), dry[c].end(), 0.0f);
             }
@@ -185,7 +214,7 @@ namespace oxyde
             {
                 double x = in[c] * driveG;
                 x = pre[c].process (x);
-                x = saturate (x, headroom, asym, mem[c], 0.15);
+                x = sat[c].process (x, headroom, asym, 0.15);
                 x = de[c].process (x);
                 // the even harmonics leave a little DC: block it
                 const double y = x - dcX[c] + 0.9995 * dcY[c]; dcX[c] = x; dcY[c] = y; x = y;
@@ -226,7 +255,8 @@ namespace oxyde
         Params p;
         double fs = 48000.0;
         Biquad pre[2], de[2], bumpF[2], lowCut[2], hf1[2], hf2[2], hissF[2];
-        double mem[2] {}, dcX[2] {}, dcY[2] {};
+        TapeSaturator sat[2];
+        double dcX[2] {}, dcY[2] {};
         double headroom = 1.0, asym = 0.0, driveG = 1.0, outG = 1.0, hissG = 0.0;
         double wowA = 0.0, flutA = 0.0, wowPh = 0.0, flutPh = 0.0, drift = 0.0;
         const double wowHz = 0.8, flutHz = 9.0;

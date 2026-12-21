@@ -138,7 +138,7 @@ void PoolDeckProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             const double x = (double) d[c][i] * gi;
             double y = x;
             if (eqActive) y = eq.process (c, y);
-            y = pooldeck::Tube::process (y, drive);
+            y = tube.process (c, y, drive);
             d[c][i] = (float) ((x * (1.0 - m) + y * m) * go);
         }
     }

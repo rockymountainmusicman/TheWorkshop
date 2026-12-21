@@ -4,6 +4,7 @@
 // behave (headroom, symmetry, even/odd harmonic balance, compression); they are not circuit models of any specific make.
 #include <algorithm>
 #include <cmath>
+#include "Adaa.h"
 
 namespace bulbs
 {
@@ -101,7 +102,31 @@ inline double transfer (double x, const Operating& o)
     return (rawCurve (o.k * x + o.b, *o.m, o.pentode, o.neg) - o.fb) * o.norm;
 }
 
-// One channel of the tube stage, running at the oversampled rate.
+// The tube's static curve as an ADAA table (Adaa.h), so the stage needs no oversampling. One table serves both channels;
+// it is rebuilt (about 0.25 ms) only when the tube, the wiring or the bias-dependent negative swing changes.
+class CurveTable
+{
+public:
+    // returns true when the table was rebuilt (the stages then call curveChanged)
+    bool update (const Operating& o)
+    {
+        if (o.m == model_ && o.pentode == pentode_ && std::abs (o.neg - neg_) < 1.0e-3) return false;
+        model_ = o.m; pentode_ = o.pentode; neg_ = o.neg;
+        const TubeModel& m = *o.m; const bool pen = o.pentode; const double neg = o.neg;
+        table.build ([&] (double v) { return rawCurve (v, m, pen, neg); }, 512.0, 0.5, 1024);
+        return true;
+    }
+    const ufx::adaa::TableCurve& curve() const { return table; }
+
+private:
+    ufx::adaa::TableCurve table;
+    const TubeModel* model_ = nullptr;
+    bool pentode_ = false;
+    double neg_ = -1.0;
+};
+
+// One channel of the tube stage, at the host rate. With a CurveTable the curve is alias-suppressed (second-order ADAA);
+// without one it is the plain curve (as the editor and older tests use it).
 class Stage
 {
 public:
@@ -112,13 +137,24 @@ public:
         rel = std::exp (-1.0 / (0.150 * fs));
         env = 0.0;
     }
-    void reset() { env = 0.0; }
+    void reset() { env = 0.0; primed = false; }
+
+    void setCurve (const CurveTable* t) { table = t; curve.table = t != nullptr ? &t->curve() : nullptr; if (primed) adaa.reprime (curve); }
+    void curveChanged() { if (primed && curve.table != nullptr) adaa.reprime (curve); }
 
     double process (double x, const Operating& o)
     {
         // supply sag: the louder the output has been, the less the tube is pushed
         const double kEff = o.k / (1.0 + o.sag * 2.0 * env);
-        const double y = (rawCurve (kEff * x + o.b, *o.m, o.pentode, o.neg) - o.fb) * o.norm;
+        const double u = kEff * x + o.b;
+        double c;
+        if (curve.table != nullptr && curve.table->ready())
+        {
+            if (! primed) { adaa.reset (curve, u); comp.reset (curve.f (u)); primed = true; }
+            c = comp.process (adaa.process (u, curve));
+        }
+        else c = rawCurve (u, *o.m, o.pentode, o.neg);
+        const double y = (c - o.fb) * o.norm;
         const double a = std::abs (y);
         env = a > env ? a + (env - a) * atk : a + (env - a) * rel;
         return y;
@@ -126,6 +162,11 @@ public:
 
 private:
     double fs = 48000.0, atk = 0.99, rel = 0.999, env = 0.0;
+    const CurveTable* table = nullptr;
+    ufx::adaa::TableRef curve;
+    ufx::adaa::Adaa2 adaa;
+    ufx::adaa::Compensator comp;
+    bool primed = false;
 };
 
 //==============================================================================

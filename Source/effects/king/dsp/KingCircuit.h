@@ -10,11 +10,14 @@
 //      -> volume -> output DC block
 //
 //  Everything is computed in double precision, in "volts" (1.0 sample = 1 V).
-//  Run it at an oversampled rate (the plugin uses 4x).
+//  Runs at the host rate: the rails and the diode clipper are alias-suppressed with second-order ADAA (Adaa.h)
+//  instead of oversampling.
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include "Adaa.h"
 
 namespace king
 {
@@ -168,6 +171,36 @@ private:
     double v = 0.0;
 };
 
+// The clipper's curve for each DIP setting as an ADAA table (the same circuit equation, solved once for every input
+// voltage), shared by all channels. Setting 0 (no diodes) is a straight wire.
+inline const ufx::adaa::TableCurve* clipperTable (int mode)
+{
+    static const std::array<ufx::adaa::TableCurve, 3> t = []
+    {
+        std::array<ufx::adaa::TableCurve, 3> a;
+        for (int m = 1; m <= 3; ++m)
+        {
+            ufx::adaa::DiodePairSolver d;
+            const double nVt = parts::diodeN * parts::thermalV;
+            d.R = parts::R9; d.Is = parts::diodeIs;
+            d.vf = (m == 2 ? 2.0 : 1.0) * nVt;
+            d.vr = (m == 1 ? 1.0 : 2.0) * nVt;
+            a[(size_t) m - 1].build (d, 64.0, 0.05, 2048);
+        }
+        return a;
+    }();
+    return mode >= 1 && mode <= 3 ? &t[(size_t) mode - 1] : nullptr;
+}
+
+// a clipper table, or a straight wire when there is none
+struct ClipCurve
+{
+    const ufx::adaa::TableCurve* t = nullptr;
+    double f  (double x) const { return t != nullptr ? t->f (x)  : x; }
+    double F1 (double x) const { return t != nullptr ? t->F1 (x) : 0.5 * x * x; }
+    double F2 (double x) const { return t != nullptr ? t->F2 (x) : x * x * x / 6.0; }
+};
+
 // ------------------------------- one channel -------------------------------
 struct ChannelParams
 {
@@ -194,6 +227,7 @@ public:
     {
         inHP.reset(); c5HP.reset(); outHP.reset();
         stage1.reset(); tone.reset(); clipper.reset();
+        rail1.reset(); rail2.reset(); diodes.reset();
     }
 
     void setTarget (const ChannelParams& p) { target = p; }
@@ -218,14 +252,15 @@ public:
         // stage 1
         double v = inHP.process (x);
         v = stage1.process (v);
-        v = railLimit (v);
+        v = rail1.process (v);                               // railLimit (v), alias-suppressed
 
         // C5 coupling + stage 2 (non-inverting, fixed gain)
         v = c5HP.process (v);
-        v = railLimit (v * (1.0 + R7 / R8));
+        v = rail2.process (v * (1.0 + R7 / R8));             // railLimit, alias-suppressed
 
-        // R9 + diodes
-        v = clipper.process (v, current.clipMode);
+        // R9 + diodes, alias-suppressed
+        if (diodes.curve.t != clipperTable (current.clipMode)) { diodes.curve.t = clipperTable (current.clipMode); diodes.curveChanged(); }
+        v = diodes.process (v);
 
         // tone / presence, volume (audio taper), output coupling
         v = tone.process (v);
@@ -248,7 +283,9 @@ private:
     ChannelParams target, current;
     double bypassMix = 1.0;
     Biquad inHP, c5HP, outHP, stage1, tone;
-    DiodeClipper clipper;
+    DiodeClipper clipper;                                    // the plain clipper (kept for the tests and the editor)
+    ufx::adaa::Shaper<ufx::adaa::SoftLimit> rail1 { { parts::railVolts } }, rail2 { { parts::railVolts } };
+    ufx::adaa::Shaper<ClipCurve> diodes;
 };
 
 } // namespace king

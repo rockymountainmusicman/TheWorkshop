@@ -60,24 +60,17 @@ void TheBulbsProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     sr = sampleRate;
     maxBlock = juce::jmax (64, samplesPerBlock);
 
-    oversampling = std::make_unique<juce::dsp::Oversampling<float>> (
-        2, oversampleLog2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
-    oversampling->initProcessing ((size_t) maxBlock);
-    const int latency = (int) std::ceil (oversampling->getLatencyInSamples());
-    setLatencySamples (latency);
-
-    juce::dsp::ProcessSpec spec { sampleRate, (juce::uint32) maxBlock, 2 };
-    dryDelay.prepare (spec);
-    dryDelay.setMaximumDelayInSamples (juce::jmax (latency + 8, 64));
-    dryDelay.setDelay ((float) latency);
-    dryBuf.setSize (2, maxBlock);
+    // No oversampling: the tube curve is alias-suppressed with ADAA (dsp/Adaa.h), so there is no latency either.
+    setLatencySamples (0);
 
     for (int c = 0; c < 2; ++c)
     {
-        stage[c].prepare (sampleRate * (1 << oversampleLog2));
+        stage[c].prepare (sampleRate);
         stage[c].reset();
+        stage[c].setCurve (&curveTable);
         hp[c].reset();
         post[c].reset();
+        dryMatch[c].reset();
     }
     lastHpHz = lastLpHz = -1.0;
     lastTube = -1;
@@ -98,7 +91,7 @@ void TheBulbsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 {
     juce::ScopedNoDenormals noDenormals;
     const int numCh = juce::jmin (buffer.getNumChannels(), 2);
-    if (numCh == 0 || oversampling == nullptr) return;
+    if (numCh == 0) return;
 
     if (getTotalNumInputChannels() == 1 && numCh == 2)       // mono in, stereo out: same signal on both sides
         buffer.copyFrom (1, 0, buffer, 0, 0, buffer.getNumSamples());
@@ -120,69 +113,39 @@ void TheBulbsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     outSm.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("output")->load()));
 
     float peak = 0.0f;
-    // The host (or a plugin host wrapped around us) can send blocks larger than announced in prepareToPlay, so the oversampler
-    // and the dry-signal buffer are fed in chunks they are guaranteed to have room for.
-    juce::dsp::AudioBlock<float> fullBlock (buffer);
-    for (size_t pos = 0; pos < fullBlock.getNumSamples(); pos += (size_t) maxBlock)
+    const int total = buffer.getNumSamples();
+    for (int start = 0; start < total; start += subBlock)
     {
-        const int len = (int) std::min ((size_t) maxBlock, fullBlock.getNumSamples() - pos);
-        auto in = fullBlock.getSubsetChannelBlock (0, (size_t) numCh).getSubBlock (pos, (size_t) len);
+        const int cnt = juce::jmin (subBlock, total - start);
 
-        // dry copy, delayed to line up with the oversampler's latency
+        // the operating point follows the smoothed drive and bias every subBlock samples
+        bulbs::Params q = p;
+        q.drive = driveSm.getCurrentValue();
+        q.bias  = biasSm.getCurrentValue();
+        const auto op = bulbs::makeOperating (q);
+        if (curveTable.update (op))
+            for (auto& s : stage) s.curveChanged();
+
+        float mixS[subBlock], outS[subBlock];
+        for (int i = 0; i < cnt; ++i) { mixS[i] = mixSm.getNextValue(); outS[i] = outSm.getNextValue(); }
+
         for (int c = 0; c < numCh; ++c)
         {
-            auto* d = dryBuf.getWritePointer (c);
-            const auto* s = in.getChannelPointer ((size_t) c);
-            for (int i = 0; i < len; ++i)
+            float* d = buffer.getWritePointer (c) + start;
+            for (int i = 0; i < cnt; ++i)
             {
-                dryDelay.pushSample (c, s[i]);
-                d[i] = dryDelay.popSample (c);
-            }
-        }
-
-        // high-pass before the tube
-        if (hpOn)
-            for (int c = 0; c < numCh; ++c)
-            {
-                auto* s = in.getChannelPointer ((size_t) c);
-                for (int i = 0; i < len; ++i) s[i] = (float) hp[c].process ((double) s[i]);
-            }
-
-        auto up = oversampling->processSamplesUp (in);
-        const size_t n = up.getNumSamples();
-        const size_t os = (size_t) (1 << oversampleLog2);
-
-        // the tube, at 4x: the operating point follows the smoothed drive and bias every subBlock samples
-        for (size_t start = 0; start < n; start += (size_t) subBlock)
-        {
-            const size_t cnt = std::min ((size_t) subBlock, n - start);
-            bulbs::Params q = p;
-            q.drive = driveSm.getCurrentValue();
-            q.bias  = biasSm.getCurrentValue();
-            const auto op = bulbs::makeOperating (q);
-            for (int c = 0; c < numCh; ++c)
-            {
-                auto* d = up.getChannelPointer ((size_t) c);
-                for (size_t i = start; i < start + cnt; ++i) d[i] = (float) stage[c].process ((double) d[i], op);
-            }
-            driveSm.skip ((int) std::max<size_t> (1, cnt / os));
-            biasSm.skip ((int) std::max<size_t> (1, cnt / os));
-        }
-        oversampling->processSamplesDown (in);
-
-        // voicing, low-pass, then mix with the dry signal and the output level
-        for (int i = 0; i < len; ++i)
-        {
-            const float m = mixSm.getNextValue(), g = outSm.getNextValue();
-            for (int c = 0; c < numCh; ++c)
-            {
-                auto* d = in.getChannelPointer ((size_t) c);
-                const float wet = (float) post[c].process ((double) d[i]);
-                const float v = (dryBuf.getReadPointer (c)[i] * (1.0f - m) + wet * m) * g;
+                const double x = (double) d[i];
+                const double dry = dryMatch[c].process (x);           // same (flat) linear response as the tube path
+                const double h = hpOn ? hp[c].process (x) : x;          // high-pass before the tube
+                const double wet = post[c].process (stage[c].process (h, op));   // tube, voicing, low-pass
+                const float m = mixS[i], g = outS[i];
+                const float v = (float) ((dry * (1.0f - m) + wet * m) * g);
                 d[i] = v;
                 peak = juce::jmax (peak, std::abs (v));
             }
         }
+        driveSm.skip (cnt);
+        biasSm.skip (cnt);
     }
     outPeak.store (peak);
 }

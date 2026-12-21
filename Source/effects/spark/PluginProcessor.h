@@ -1,10 +1,11 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
+#include "Adaa.h"
 
 // Spark Exciter - harmonic exciter.
-// Signal flow:  input -> high-pass (Frequency) -> Drive -> saturator (Character: odd <-> even harmonics, 4x oversampled)
-//               -> high-pass again (removes DC / low-end junk) -> Amount -> added to the untouched (delay-matched) input -> Output
+// Signal flow:  input -> high-pass (Frequency) -> Drive -> saturator (Character: odd <-> even harmonics; alias-suppressed with ADAA, no oversampling)
+//               -> high-pass again (removes DC / low-end junk) -> Amount -> added to the untouched (phase-matched) input -> Output
 class SparkProcessor : public juce::AudioProcessor
 {
 public:
@@ -49,12 +50,10 @@ private:
     void processChunk (juce::dsp::AudioBlock<float> block);
 
     static constexpr int kMaxChannels = 2;
-    static constexpr int kOversampleStages = 2;      // 2 stages = 4x
 
     juce::dsp::LinkwitzRileyFilter<float> hpIn, hpOut;
-    juce::dsp::Oversampling<float> oversampler { (size_t) kMaxChannels, (size_t) kOversampleStages,
-        juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true };
-    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> dryDelay { 1024 };
+    ufx::adaa::Shaper<ufx::adaa::Tanh> sat[kMaxChannels];    // the saturator (second-order ADAA, see Adaa.h)
+    ufx::adaa::LinearMatch dryMatch[kMaxChannels];           // the dry side through the saturator's linear response
 
     juce::AudioBuffer<float> dryBuf, wetBuf;
     juce::SmoothedValue<float> driveSm, amountSm, outSm, biasSm;

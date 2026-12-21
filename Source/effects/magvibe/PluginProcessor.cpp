@@ -60,7 +60,7 @@ void MagVibeProcessor::prepareToPlay (double sampleRate, int)
 {
     sr = sampleRate;
     lfoPhase = 0.0; light = 0.0f;
-    for (int c = 0; c < kMaxCh; ++c) vC2[c] = i2p[c] = vC3[c] = i3p[c] = 0.0;
+    for (int c = 0; c < kMaxCh; ++c) { vC2[c] = i2p[c] = vC3[c] = i3p[c] = 0.0; q1[c].reset(); }
     mixSm.reset (sr, 0.03);   mixSm.setCurrentAndTargetValue (*pMix * 0.01f);
     levelSm.reset (sr, 0.03); levelSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain ((float) *pLevel));
     driveSm.reset (sr, 0.03); driveSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain ((float) *pDrive));
@@ -119,7 +119,7 @@ void MagVibeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
             // Q1: inverting stage, gain ~1, asymmetric clipping (about +2.7 V up, -6 V down at the collector)
             double col = -(double) dry * drive * kVolts;
-            col = col > 0.0 ? 2.7 * std::tanh (col / 2.7) : 6.0 * std::tanh (col / 6.0);
+            col = q1[c].process (col);       // col > 0 ? 2.7 tanh (col / 2.7) : 6 tanh (col / 6), alias-suppressed
 
             // C2 / LDR / C3 / R6 network, solved with the trapezoidal rule
             const double a  = vC2[c] + b2 * i2p[c];

@@ -135,7 +135,7 @@ void The80sProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         for (int i = 0; i < n; ++i)
         {
             const float x = (numCh > 1 ? 0.5f * (L[i] + R[i]) : L[i]) * inGain;
-            mono[(size_t) i] = vintage ? juce::jlimit (-1.0f, 1.0f, x) : x;      // the A/D clips at full scale
+            mono[(size_t) i] = vintage ? (float) engine.adcClip.process (x) : x;   // the A/D clips at full scale (alias-suppressed)
             pk = juce::jmax (pk, std::abs (x));
         }
         if (vintage) io.process (engine, mono.data(), wetL.data(), wetR.data(), n);

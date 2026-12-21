@@ -17,13 +17,17 @@
 //
 // Each stage is solved as a linear circuit (modified nodal analysis, trapezoidal capacitors). When a slider moves, the stage's
 // matrices are rebuilt (sliders are smoothed and rebuilt every short block). Between stages the op-amp outputs clip softly at the
-// limits of a 9 V supply. Run it oversampled (the processor uses 2x) so the 6.4k band sits where it should.
+// limits of a 9 V supply; those soft clips are alias-suppressed with second-order ADAA (Adaa.h), so no oversampling is
+// needed. At the host rate the trapezoidal rule would pull the upper bands down in frequency (6.4k would land near 6k at
+// 48 kHz), so each band's capacitors are pre-warped to that band's centre: scaled by (pi f / fs) / tan (pi f / fs), which
+// puts every centre exactly where the hardware has it at any sample rate.
 #include <array>
 #include <initializer_list>
 #include <cmath>
 #include <complex>
 #include <vector>
 #include <algorithm>
+#include "Adaa.h"
 
 namespace g7
 {
@@ -43,6 +47,8 @@ namespace g7
         { 0.039e-6, 0.0022e-6, 82e3, 330.0 },         // 3.2 kHz
     };
     constexpr double kTopC = 0.047e-6, kTopR = 820.0; // 6.4 kHz branch
+    constexpr double kBandHz[kNumBands] = { 100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0, 6400.0 };   // pre-warp points
+    constexpr double kEmphasisHz = 2050.0;            // the pre-/de-emphasis turnover (4.7k + 470R with 15n)
     constexpr double kBandRin = 3300.0, kBandRf = 3300.0;
     constexpr double kLevelRin = 10000.0, kLevelRf = 10000.0, kLevelR = 2200.0, kLevelC = 10e-6;
 
@@ -57,7 +63,8 @@ namespace g7
     public:
         int node()                                    { return ++numNodes; }      // 0 is ground
         int resistor (int a, int b, double r)         { res.push_back ({ a, b, r }); return (int) res.size() - 1; }
-        void capacitor (int a, int b, double c)       { caps.push_back ({ a, b, c, 0.0 }); }
+        // warpHz: the frequency this capacitor's part of the circuit should be exact at (0 = no pre-warping)
+        void capacitor (int a, int b, double c, double warpHz = 0.0) { caps.push_back ({ a, b, c, 0.0, warpHz }); }
         void opamp (int plus, int minus, int out)     { amps.push_back ({ plus, minus, out }); }
         void setInput (int n)                         { inNode = n; }
         void setOutput (int n)                        { outNode = n; }
@@ -74,7 +81,11 @@ namespace g7
             rhs.assign ((size_t) size, 0.0);
             const int nz = numCaps() + 1;
             M.assign ((size_t) (nz * nz), 0.0);
-            for (auto& c : caps) c.g = 2.0 * c.c * fs;
+            for (auto& c : caps)
+            {
+                const double w = c.warpHz > 0.0 ? 3.141592653589793 * std::min (c.warpHz, 0.4 * fs) / fs : 0.0;
+                c.g = 2.0 * c.c * fs * (w > 0.0 ? w / std::tan (w) : 1.0);
+            }
             update();
         }
 
@@ -150,7 +161,7 @@ namespace g7
 
     private:
         struct Res { int a, b; double r; };
-        struct Cap { int a, b; double c, g; };
+        struct Cap { int a, b; double c, g, warpHz; };
         struct Amp { int plus, minus, out; };
 
         void factorise()           // LU with partial pivoting, in place
@@ -232,7 +243,7 @@ namespace g7
             applyPositions();
         }
 
-        void reset() { for (auto& ch : state) { ch.in.reset(); ch.lv.reset(); ch.bd.reset(); ch.out.reset(); } }
+        void reset() { for (auto& ch : state) { ch.in.reset(); ch.lv.reset(); ch.bd.reset(); ch.out.reset(); for (auto& r : ch.rail) r.reset(); } }
 
         // positions 0 (full cut) .. 1 (full boost): seven bands, then Level. Rebuilds the matrices (message or audio thread).
         void setPositions (const std::array<double, kNumSliders>& p)
@@ -251,10 +262,11 @@ namespace g7
         double processSample (int channel, double x)
         {
             auto& ch = state[(size_t) std::clamp (channel, 0, 1)];
-            auto stage = [this] (double v) { drive = std::max (drive, std::abs (v) / 3.6); return rail (v); };
-            double v = stage (input.process (ch.in, x * kVoltsPerUnit));
-            v = stage (level.process (ch.lv, v));
-            v = stage (bands.process (ch.bd, v));
+            // each op-amp output clips at the rails (rail (v)), alias-suppressed with ADAA
+            auto stage = [this] (double v, ufx::adaa::Shaper<ufx::adaa::KneeLimit>& r) { drive = std::max (drive, std::abs (v) / 3.6); return r.process (v); };
+            double v = stage (input.process (ch.in, x * kVoltsPerUnit), ch.rail[0]);
+            v = stage (level.process (ch.lv, v), ch.rail[1]);
+            v = stage (bands.process (ch.bd, v), ch.rail[2]);
             return output.process (ch.out, v) / kVoltsPerUnit;
         }
 
@@ -267,7 +279,7 @@ namespace g7
                 c.setInput (in); c.setOutput (o);
                 c.resistor (in, a, 10e3);   c.capacitor (a, p, 0.047e-6); c.resistor (p, 0, 470e3);
                 c.opamp (p, m, o);          c.resistor (o, m, 4.7e3);
-                c.resistor (m, e, 470.0);   c.capacitor (e, 0, 0.015e-6);
+                c.resistor (m, e, 470.0);   c.capacitor (e, 0, 0.015e-6, kEmphasisHz);
             }
             {   // 2. Level
                 auto& c = level;
@@ -292,8 +304,8 @@ namespace g7
                     {
                         const auto& part = kBands[b];
                         const int x = c.node(), y = c.node(), f = c.node();
-                        c.capacitor (w, x, part.cSeries);
-                        c.capacitor (x, y, part.cGyr);
+                        c.capacitor (w, x, part.cSeries, kBandHz[b]);
+                        c.capacitor (x, y, part.cGyr, kBandHz[b]);
                         c.resistor (y, 0, part.rBig);
                         c.opamp (y, f, f);                                   // gyrator follower
                         c.resistor (x, f, part.rSmall);
@@ -301,7 +313,7 @@ namespace g7
                     else
                     {
                         const int z = c.node();
-                        c.capacitor (w, z, kTopC);
+                        c.capacitor (w, z, kTopC, kBandHz[6]);
                         c.resistor (z, 0, kTopR);
                     }
                 }
@@ -311,7 +323,7 @@ namespace g7
                 const int in = c.node(), a = c.node(), d = c.node(), m = c.node(), b = c.node(), e = c.node(), q = c.node(), o = c.node();
                 c.setInput (in); c.setOutput (o);
                 c.capacitor (in, a, 1e-6);   c.resistor (a, 0, 500e3);       // R32 || R43 to the bias
-                c.resistor (a, d, 4.7e3);    c.capacitor (d, m, 0.015e-6); c.resistor (m, 0, 470.0);
+                c.resistor (a, d, 4.7e3);    c.capacitor (d, m, 0.015e-6, kEmphasisHz); c.resistor (m, 0, 470.0);
                 c.capacitor (d, b, 0.047e-6); c.resistor (b, 0, 1e6);
                 c.opamp (b, e, e);                                           // emitter follower
                 c.resistor (e, q, 1e3);      c.capacitor (q, o, 1e-6);      c.resistor (o, 0, 100e3);
@@ -332,7 +344,11 @@ namespace g7
         }
 
         Circuit input, level, bands, output;
-        struct Channel { Circuit::State in, lv, bd, out; };
+        struct Channel
+        {
+            Circuit::State in, lv, bd, out;
+            ufx::adaa::Shaper<ufx::adaa::KneeLimit> rail[3] { { { 3.6, 0.82 } }, { { 3.6, 0.82 } }, { { 3.6, 0.82 } } };
+        };
         std::array<Channel, 2> state;
         std::array<int, kNumSliders> potA {}, potB {};
         std::array<double, kNumSliders> pos { 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5 };

@@ -174,9 +174,9 @@ void TremProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     for (int i = 0; i < n; ++i)
     {
         float pa = (float) phase[0] + offset[0] + xm * (uPrev[1] - 0.5f);
-        const float uA = tg::evalShape (shape[0], pa, table[0]);
+        const float uA = tg::evalShapeBl (shape[0], pa, (float) inc[0], table[0]);
         float pb = (float) phase[1] + offset[1] + xm * (uA - 0.5f);
-        const float uB = tg::evalShape (shape[1], pb, table[1]);
+        const float uB = tg::evalShapeBl (shape[1], pb, (float) inc[1], table[1]);
         uPrev[0] = uA; uPrev[1] = uB;
 
         for (int k = 0; k < 2; ++k)

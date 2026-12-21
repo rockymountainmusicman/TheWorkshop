@@ -45,6 +45,7 @@ public:
 
 private:
     pooldeck::HybridEq eq;
+    pooldeck::TubeStage tube;     // alias-suppressed (ADAA), no oversampling
     pooldeck::Settings lastSettings;
     bool forceUpdate = true;
     double sr = 44100.0;

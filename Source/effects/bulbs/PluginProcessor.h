@@ -44,18 +44,16 @@ public:
     std::atomic<float> outPeak { 0.0f };         // glow of the bulbs follows the output level
 
 private:
-    static constexpr int oversampleLog2 = 2;     // 4x
-    static constexpr int subBlock = 64;          // oversampled samples between operating-point updates
+    static constexpr int subBlock = 32;          // samples between operating-point updates
 
-    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
     int maxBlock = 512;
     double sr = 44100.0;
 
+    bulbs::CurveTable curveTable;                // the tube curve for ADAA (alias suppression without oversampling)
     bulbs::Stage stage[2];
     bulbs::Biquad hp[2];
     bulbs::PostFilter post[2];
-    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> dryDelay { 4096 };
-    juce::AudioBuffer<float> dryBuf;
+    ufx::adaa::LinearMatch dryMatch[2];          // the dry side through the tube path's linear response, for the mix
     double lastHpHz = -1.0, lastLpHz = -1.0;
     int lastTube = -1;
     juce::SmoothedValue<float> driveSm, biasSm, mixSm, outSm;

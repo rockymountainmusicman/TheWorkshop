@@ -3,6 +3,7 @@
 // The80s DSP engine: one mono input, a stereo effect output, 30 programs (see E80Programs.h). Runs at whatever rate it is
 // prepared for: 31.25 kHz for the vintage sound (see E80Vintage.h), or the host's rate when clean. JUCE-free.
 #include "E80Programs.h"
+#include "Adaa.h"
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -235,6 +236,7 @@ namespace e80
             fz = FreezeState::idle; fzPos = 0; fzLen = 0;
             vibCount = 0; vibDepth = 0; vibActive = false;
             fbL = fbR = 0;
+            flangeSatA.reset(); flangeSatB.reset(); pitchSat.reset();
             for (auto& vc : voices) vc.phase = 0;
         }
 
@@ -423,8 +425,9 @@ namespace e80
             const double ph = kTwoPi * advance (0, v (0));
             const float a = lineA.tapf (std::max (1.0, base * (1.0 + depth * std::sin (ph))));
             const float b = lineB.tapf (std::max (1.0, base * (1.0 - depth * std::sin (ph))));
-            lineA.push (std::tanh (x + (float) fb * a));
-            lineB.push (std::tanh (x + (float) fb * b));
+            // feedback saturation, alias-suppressed without oversampling (second-order ADAA, see Adaa.h)
+            lineA.push ((float) flangeSatA.process (x + (float) fb * a));
+            lineB.push ((float) flangeSatB.process (x + (float) fb * b));
             l = a; r = b;
         }
 
@@ -548,7 +551,7 @@ namespace e80
             voices[0].ratio = ratioFor (semis, v (1));
             lineA.push (x + (float) (v (3) * 0.01) * fbL);
             const float y = voices[0].read (lineA, std::max (1.0, v (2) * 0.001 * fs));
-            fbL = std::tanh (y);
+            fbL = (float) pitchSat.process (y);       // tanh, alias-suppressed
             l = r = y;
         }
 
@@ -742,6 +745,11 @@ namespace e80
         std::array<double, 4> lfo {};
         std::array<PitchVoice, 2> voices;
         float fbL = 0, fbR = 0;
+        ufx::adaa::Shaper<ufx::adaa::Tanh> flangeSatA, flangeSatB, pitchSat;
+    public:
+        // the vintage A/D's clip at full scale, alias-suppressed (the processor runs its input through this)
+        ufx::adaa::Shaper<ufx::adaa::HardClip> adcClip;
+    private:
 
         TriggerEnv gate, rgGate;
         double level = 0, holdLeft = 0, compGain = 1, compHold = 0, panPos = 0;

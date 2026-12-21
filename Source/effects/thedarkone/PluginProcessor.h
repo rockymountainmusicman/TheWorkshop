@@ -46,9 +46,7 @@ public:
 private:
     dark::Settings readSettings() const;
 
-    static constexpr int oversampleLog2 = 1;
     dark::Compressor comp;
-    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
     std::vector<double> bufL, bufR, dryL, dryR;
     int maxBlock = 512;
     juce::SmoothedValue<float> bypassSm;
