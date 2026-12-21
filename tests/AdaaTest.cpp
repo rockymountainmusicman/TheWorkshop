@@ -27,8 +27,8 @@ static double gainAt (double hz, std::function<double (double)> proc, double fs 
     const int n = 48000;
     for (int i = 0; i < 2 * n; ++i)
     {
-        const double y = proc (1e-3 * std::sin (2 * M_PI * hz * i / fs));
-        if (i >= n) { re += y * std::cos (2 * M_PI * hz * i / fs); im += y * std::sin (2 * M_PI * hz * i / fs); }
+        const double y = proc (1e-3 * std::sin (2 * kTestPi * hz * i / fs));
+        if (i >= n) { re += y * std::cos (2 * kTestPi * hz * i / fs); im += y * std::sin (2 * kTestPi * hz * i / fs); }
     }
     return 20 * std::log10 (2.0 * std::sqrt (re * re + im * im) / n / 1e-3);
 }
@@ -94,7 +94,7 @@ int main()
         double err = 0, ref = 0;
         for (int i = 0; i < 48000; ++i)
         {
-            const double x = 1e-3 * std::sin (2 * M_PI * hz * i / 48000.0);
+            const double x = 1e-3 * std::sin (2 * kTestPi * hz * i / 48000.0);
             const double a = s2.process (x), b = m.process (x);
             if (i > 1000) { err = std::max (err, std::abs (a - b)); ref = std::max (ref, std::abs (a)); }
         }
