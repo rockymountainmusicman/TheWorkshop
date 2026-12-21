@@ -220,6 +220,20 @@ QuietEditor::~QuietEditor()
 
 void QuietEditor::timerCallback()
 {
+    // The first time the window is really on screen, bring it to the front: in the standalone app the whole window, inside
+    // The Workshop the effect panel above its neighbours. In a plugin host the host owns the window, so it is left alone.
+    if (! broughtToFront && isShowing())
+    {
+        broughtToFront = true;
+        toFront (false);
+        if (processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
+            if (auto* top = getTopLevelComponent())
+            {
+                top->toFront (true);
+                if (auto* peer = top->getPeer()) peer->grabFocus();
+            }
+    }
+
     spectrum.tick();
     const bool learning = processor.isLearning();
     if (learnBtn.getToggleState() != learning) learnBtn.setToggleState (learning, juce::dontSendNotification);

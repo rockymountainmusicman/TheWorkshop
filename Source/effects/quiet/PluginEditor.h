@@ -62,6 +62,7 @@ private:
     Knob reduction, sensitivity, release, smoothing, low, high, mix, output;
     float shownReduction = 0.0f;
     int blink = 0;
+    bool broughtToFront = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (QuietEditor)
 };
