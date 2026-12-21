@@ -31,6 +31,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout WorkshopProcessor::createLay
     l.add (gf ("gatethr",  "Gate Threshold", { -90.f, -20.f, 0.5f }, -60.f, "dB"));
     l.add (gf ("gatehold", "Gate Hold",      { 0.f, 500.f, 1.f, 0.5f }, 60.f, "ms"));
     l.add (gf ("gaterel",  "Gate Release",   { 10.f, 1000.f, 1.f, 0.5f }, 150.f, "ms"));
+
+    // added last so the parameters before it keep their positions in hosts
+    // output dry/wet: 0 % = the dry input only, 100 % = the effected signal only (the default, so older rigs sound the same)
+    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "mix", 1 }, "Mix",
+        juce::NormalisableRange<float> (0.f, 100.f, 0.1f), 100.f,
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)); })
+            .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })
+            .withLabel ("%")));
     return l;
 }
 
@@ -87,6 +96,14 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     gate.prepare (sampleRate);
     masterSm.reset (sampleRate, 0.05);
     masterSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("master")->load()));
+    mixSm.reset (sampleRate, 0.05);
+    mixSm.setCurrentAndTargetValue (apvts.getRawParameterValue ("mix")->load() * 0.01f);
+
+    // room for up to two seconds of latency (Quiet On The Set alone is about 43 ms)
+    dryRing.setSize (2, juce::nextPowerOfTwo ((int) (sampleRate * 2.0) + block), false, true, false);
+    dryRing.clear();
+    dryBlock.setSize (2, block, false, true, false);
+    dryWrite = 0;
 
     {
         const juce::ScopedLock sl (lock);
@@ -249,13 +266,13 @@ void WorkshopProcessor::runChain (int chain, juce::AudioBuffer<float>& b, juce::
     }
 }
 
-void WorkshopProcessor::runChains (juce::AudioBuffer<float>& b)
+bool WorkshopProcessor::runChains (juce::AudioBuffer<float>& b)
 {
     const juce::ScopedTryLock tl (lock);
-    if (! tl.isLocked()) return;                  // a chain is being edited: pass the audio through for this block
+    if (! tl.isLocked()) return false;            // a chain is being edited: pass the audio through for this block
 
     const int n = b.getNumSamples();
-    if (laneBuffers.getNumSamples() < n || laneBuffers.getNumChannels() < 2 * wslane::kNumLanes) return;   // not prepared
+    if (laneBuffers.getNumSamples() < n || laneBuffers.getNumChannels() < 2 * wslane::kNumLanes) return false;   // not prepared
     auto* host = getPlayHead();
 
     // the lanes: each fed from the input, run on its own, delay-compensated and mixed
@@ -296,6 +313,28 @@ void WorkshopProcessor::runChains (juce::AudioBuffer<float>& b)
     const int busDelay = busAll - (busOn ? chainLatency (kBusChain, true) : 0);
     busAlignL.process (b.getWritePointer (0), n, busDelay);
     busAlignR.process (b.getWritePointer (1), n, busDelay);
+    return true;
+}
+
+void WorkshopProcessor::delayDry (float* const* in, int n, int delaySamples)
+{
+    const int size = dryRing.getNumSamples();
+    const int mask = size - 1;
+    const int d = juce::jlimit (0, size - 1, delaySamples);
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        auto* ring = dryRing.getWritePointer (ch);
+        auto* out = dryBlock.getWritePointer (ch);
+        const float* x = in[ch];
+        int w = dryWrite;
+        for (int i = 0; i < n; ++i)
+        {
+            ring[w] = x[i];
+            out[i] = ring[(w - d) & mask];
+            w = (w + 1) & mask;
+        }
+    }
+    dryWrite = (dryWrite + n) & mask;
 }
 
 void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -331,6 +370,9 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     const bool bypassAll = apvts.getRawParameterValue ("bypass")->load() > 0.5f;
     masterSm.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("master")->load()));
+    mixSm.setTargetValue (apvts.getRawParameterValue ("mix")->load() * 0.01f);
+    const bool dryReady = dryRing.getNumSamples() > 0 && dryBlock.getNumSamples() >= juce::jmin (block, total);
+    const int latency = getLatencySamples();
 
     // Effects are prepared for blocks up to 'block' samples: hand them nothing larger.
     float* ptr[2] = { buffer.getWritePointer (0), buffer.getWritePointer (1) };
@@ -339,7 +381,25 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         const int n = juce::jmin (block, total - start);
         float* p[2] = { ptr[0] + start, ptr[1] + start };
         juce::AudioBuffer<float> sub (p, 2, n);
-        if (! bypassAll) runChains (sub);
+        if (dryReady) delayDry (p, n, latency);   // always fed, so the dry is ready the moment Mix comes down
+        const bool ran = ! bypassAll && runChains (sub);
+
+        // Output Mix. Skipped at 100 % (bit for bit as before), and when the chains did not run (bypass all, or a
+        // chain being edited), since the input is passing straight through and has nothing to blend with.
+        if (! ran || ! dryReady)
+        {
+            mixSm.skip (n);
+            continue;
+        }
+        if (! mixSm.isSmoothing() && mixSm.getTargetValue() >= 1.0f) continue;
+        const float* dl = dryBlock.getReadPointer (0);
+        const float* dr = dryBlock.getReadPointer (1);
+        for (int i = 0; i < n; ++i)
+        {
+            const float m = mixSm.getNextValue();
+            p[0][i] = dl[i] + m * (p[0][i] - dl[i]);
+            p[1][i] = dr[i] + m * (p[1][i] - dr[i]);
+        }
     }
 
     float pl = 0.0f, pr = 0.0f;

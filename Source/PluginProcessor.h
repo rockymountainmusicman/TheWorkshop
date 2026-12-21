@@ -169,7 +169,7 @@ private:
     juce::File importAsset (const juce::String& kind, const juce::File& source) const;
     void restoreAsset (Slot&, const juce::XmlElement& slotXml, const juce::XmlElement& root);
     void updateLatency();
-    void runChains (juce::AudioBuffer<float>&);
+    bool runChains (juce::AudioBuffer<float>&);   // false when the chains were skipped this block (being edited, or not prepared)
     void processSlot (Slot&, juce::AudioBuffer<float>&);
     void processSlotRouting (Slot&, juce::AudioBuffer<float>&);
 
@@ -203,6 +203,14 @@ private:
     void runChain (int chain, juce::AudioBuffer<float>&, juce::AudioPlayHead*);
     int chainLatency (int chain, bool activeOnly) const;   // call with the lock held
     juce::SmoothedValue<float> masterSm;
+
+    // output Mix: the dry signal (after input select and the gate), delayed by the plugin's reported latency so it lines up
+    // with the effected signal, then blended with it before the master level
+    juce::SmoothedValue<float> mixSm;
+    juce::AudioBuffer<float> dryRing;             // two channels, a power of two long
+    juce::AudioBuffer<float> dryBlock;            // the delayed dry signal for the current sub-block
+    int dryWrite = 0;
+    void delayDry (float* const* in, int n, int delaySamples);   // writes 'in' to the ring, the delayed dry into dryBlock
     wsgate::InputGate gate;
     juce::MidiBuffer emptyMidi;
 
