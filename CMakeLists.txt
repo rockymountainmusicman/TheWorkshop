@@ -131,7 +131,13 @@ target_sources(TheWorkshop PRIVATE
     Source/effects/ufeq/dsp/UfeqDsp.h
     Source/effects/spacewheel/PluginProcessor.cpp
     Source/effects/spacewheel/PluginEditor.cpp
-    Source/effects/spacewheel/dsp/WheelDsp.h)
+    Source/effects/spacewheel/dsp/WheelDsp.h
+    Source/effects/gatekeeper/PluginProcessor.cpp
+    Source/effects/gatekeeper/PluginEditor.cpp
+    Source/effects/gatekeeper/dsp/GateDsp.h
+    Source/effects/quiet/PluginProcessor.cpp
+    Source/effects/quiet/PluginEditor.cpp
+    Source/effects/quiet/dsp/QuietDsp.h)
 
 target_compile_definitions(TheWorkshop PUBLIC
     JUCE_WEB_BROWSER=0
@@ -248,7 +254,7 @@ target_include_directories(WorkshopLaneTest PRIVATE Source)
 add_test(NAME WorkshopLaneTest COMMAND WorkshopLaneTest)
 
 # the DSP tests that came with the effects' own repositories
-foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer Commander Oxyde Ufeq Sculptor SpaceWheel)
+foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer Commander Oxyde Ufeq Sculptor SpaceWheel GateKeeper Quiet)
     string(TOLOWER ${fx} fxdir)
     add_executable(Workshop${fx}DspTest tests/${fx}DspTest.cpp)
     target_include_directories(Workshop${fx}DspTest PRIVATE Source/effects/${fxdir}/dsp)

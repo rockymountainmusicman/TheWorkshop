@@ -19,6 +19,8 @@
 #include "ufeq/dsp/UfeqDsp.h"
 #include "sculptor/dsp/IrLibrary.h"
 #include "spacewheel/dsp/WheelDsp.h"
+#include "gatekeeper/dsp/GateDsp.h"
+#include "quiet/dsp/QuietDsp.h"
 #include <cstdio>
 
 int main()

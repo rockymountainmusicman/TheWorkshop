@@ -23,6 +23,8 @@
 #include "effects/oxyde/PluginProcessor.h"
 #include "effects/ufeq/PluginProcessor.h"
 #include "effects/spacewheel/PluginProcessor.h"
+#include "effects/gatekeeper/PluginProcessor.h"
+#include "effects/quiet/PluginProcessor.h"
 
 namespace
 {
@@ -50,6 +52,8 @@ namespace
         { "oxyde",      "Oxyde",          "Vintage tape machine: five machine styles, 3.75 / 7.5 / 15 / 30 ips, bias, head bump, wow, flutter, hiss" },
         { "ufeq",       "uFEQ",           "32-band fine-tune parametric EQ, each band stereo / mid / side / left / right" },
         { "spacewheel", "SpaceWheel",     "Five IRs on a wheel: rotate, ping-pong, random, sequence or morph between spaces, tempo synced" },
+        { "gatekeeper", "GateKeeper",     "Gate, expander and ducker: hysteresis, hold, lookahead, sidechain filters and listen, live display" },
+        { "quiet",      "Quiet On The Set", "Noise suppression: learn the noise or let it adapt; hiss, hum, room tone, fans" },
     };
 }
 
@@ -89,6 +93,8 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::Oxyde:      return std::make_unique<OxydeProcessor>();
         case EffectType::Ufeq:       return std::make_unique<UfeqProcessor>();
         case EffectType::SpaceWheel: return std::make_unique<SpaceWheelProcessor>();
+        case EffectType::GateKeeper: return std::make_unique<GateKeeperProcessor>();
+        case EffectType::Quiet:      return std::make_unique<QuietProcessor>();
     }
     return nullptr;
 }

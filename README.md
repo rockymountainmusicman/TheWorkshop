@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with twenty-three effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
+One program with twenty-five effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
 any way you like with **TheVirtualPatchbay**. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
@@ -32,6 +32,8 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | Oxyde | Vintage tape machine: five machine styles (Swiss Studio, Swiss Compact, Japanese Deck, Japanese Hi-Fi, American Broadcast) at 3.75, 7.5, 15 or 30 ips; drive, bias, head bump, wow, flutter, hiss, auto gain, mix |
 | uFEQ | 32-band fine-tune parametric EQ: Bell, Analog Bell, shelves, high / low pass (6 to 48 dB/oct), notch, band pass, tilt; each band Stereo, Mid, Side, Left or Right; drag the points on the curve |
 | SpaceWheel | Five IRs on a wheel: rotate, ping-pong, random, a 16-step sequence or a manual morph between the spaces, tempo synced or free, with Spread so each ear hears a different space |
+| GateKeeper | Gate, expander and ducker: Classic / Smooth / Expander / Ducker, hysteresis, hold, lookahead, sidechain HPF / LPF with listen, stereo link, mix and a live level display with a draggable threshold |
+| Quiet On The Set | Spectral noise suppression: learn a noise print or let it adapt; reduction, sensitivity, release, smoothing, low / high band, listen to noise, live spectrum |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to
@@ -90,6 +92,25 @@ Five impulse-response slots around a wheel and a motion program that moves the s
 * The wheel display lights each space by how much you hear it; the white dot is the left side, the pink dot the right. It
   redraws at most 20 times a second and only when something moves. A slot that is silent for longer than its tail uses no CPU.
 * The five IRs are saved inside rigs, sessions and presets (*Store IRs in session*).
+
+## GateKeeper
+Gate, expander and ducker with a live display.
+* **Mode**: *Classic* (hard gate, straight ramps), *Smooth* (the same with soft curves), *Expander* (downward, **Ratio** 1:1 to 1:20)
+  or *Ducker* (turns the signal down by **Duck** while the key is over the threshold).
+* **Threshold** (drag the white line in the display too), **Hysteresis** (the gate closes only this far under the threshold: the
+  dashed line), **Range** (0 dB to -inf), **Knee**, **Attack**, **Hold**, **Release**, **Lookahead** (0 to 10 ms, adds that much latency).
+* **SC Gain**, **SC HPF**, **SC LPF** shape what opens the gate; **LISTEN** lets you hear it. **Link** (stereo), **Mix**, **Output**.
+* The display shows the last four seconds of input, output and gain reduction, with the curve beside it. In The Workshop the key
+  is always the slot's own input (the external key needs the separate GateKeeper plugin in a host with sidechain routing).
+* Lookahead changes the latency: the lanes line up again the next time an effect is added, moved or removed, or a rig is
+  loaded, so set the lookahead first (or leave it at 0 in parallel lanes).
+
+## Quiet On The Set
+Spectral noise suppression. Press **LEARN**, play a few seconds of only the noise, press **LEARN** again; or use **Adaptive**, which
+finds the noise floor by itself (**Print + adaptive**, the default, uses the louder of the two). **Reduction** sets how far the noise
+goes down, **Sensitivity** how far above the noise a sound must be to pass, **Release** how fast a band closes, **Smoothing** keeps
+artefacts away, **Low / High** limit the band (drag the edges on the spectrum). **Listen to noise** plays only what is removed. The
+noise print is saved with rigs, sessions and presets. Latency: 2048 samples at 44.1 / 48 kHz (compensated).
 
 ## Side and Pan (left / right captures)
 Every slot - built-in effect, NAM Input, The Sculptor's IRs, or a hosted VST3 - has **Side** and **Pan** controls above its window.
@@ -174,7 +195,8 @@ layout scales to fit any window shape and is centred.
   the slider), A = 430 to 444 Hz. **OUTPUT: THRU / MUTE** chooses whether you keep hearing yourself (THRU, listen while tuning)
   or the output is silent while tuning (MUTE, the default). Use the slot's On button to switch the tuner off.
 * **uFx Tuner** also comes on its own as a VST3 and a standalone app, from its own repo (*uFxTuner*) and installer. So do
-  **TheCommander**, **Oxyde**, **uFEQ** and **SpaceWheel** (repos *TheCommander*, *Oxyde*, *uFEQ* and *SpaceWheel*).
+  **TheCommander**, **Oxyde**, **uFEQ**, **SpaceWheel**, **GateKeeper** and **Quiet On The Set** (repos *TheCommander*, *Oxyde*, *uFEQ*, *SpaceWheel*,
+  *GateKeeper* and *QuietOnTheSet*).
 
 ## Manufacturer ID
 The plugin is registered under the manufacturer name **uFx** (four-character plugin manufacturer code `uFx1`, plugin code
@@ -212,7 +234,7 @@ The Windows installer can also create desktop shortcuts for every standalone app
 
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
-a test that checks all twenty-three effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
+a test that checks all twenty-five effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
 The Windows run also produces `TheWorkshop-installer` (unsigned; SmartScreen will warn), which installs `TheWorkshopPackInstaller.exe`
 next to the app for **Export pack**.
 
@@ -224,7 +246,7 @@ NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build 
 
 ## Layout
 `Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/dsp/LaneMix.h` is the lane engine (routing plan, delay
-compensation, mixing; tested in `tests/LaneTest.cpp`), `Source/dsp/Patchbay.h` the ready-made routings, `Source/PatchbayView.*` the view. `Source/EffectFactory.*` lists the twenty-three effects.
+compensation, mixing; tested in `tests/LaneTest.cpp`), `Source/dsp/Patchbay.h` the ready-made routings, `Source/PatchbayView.*` the view. `Source/EffectFactory.*` lists the twenty-five effects.
 `Source/effects/<name>/` holds each effect exactly as it ships as a separate plugin (processor, editor, DSP).
 To add another effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
 two .cpp files in CMakeLists.txt. Remove the effect's own `createPluginFilter()` from its PluginProcessor.cpp.
