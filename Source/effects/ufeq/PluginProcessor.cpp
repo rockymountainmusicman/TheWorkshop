@@ -69,6 +69,7 @@ void UfeqProcessor::prepareToPlay (double sampleRate, int)
     eq.prepare (sampleRate);
     for (int i = 0; i < ufeq::kNumBands; ++i) eq.setBand (i, readBand (i));
     eq.doneUpdating();
+    glidePos = 0;
     outSm.reset (sampleRate, 0.03);
     outSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("output")->load()));
 }
@@ -78,13 +79,14 @@ void UfeqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples(), nch = buffer.getNumChannels();
     if (n == 0 || nch == 0) return;
-    for (int i = 0; i < ufeq::kNumBands; ++i) eq.setBand (i, readBand (i));
+    for (int i = 0; i < ufeq::kNumBands; ++i) eq.setTarget (i, readBand (i));
     outSm.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("output")->load()));
 
     auto* l = buffer.getWritePointer (0);
     auto* r = buffer.getWritePointer (nch > 1 ? 1 : 0);
     for (int i = 0; i < n; ++i)
     {
+        if (glidePos++ % ufeq::Equalizer::kGlideStep == 0) eq.glide (ufeq::Equalizer::kGlideStep);   // frequency, gain and Q glide, no zipper
         float a = l[i], b = nch > 1 ? r[i] : l[i];
         eq.process (a, b);
         const float g = outSm.getNextValue();

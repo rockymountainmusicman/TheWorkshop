@@ -230,6 +230,7 @@ namespace wslane
         AlignDelay alignL, alignR;
         Gains last {}, lastSend {};
         bool wasPlaying = false;
+        bool fresh = true;        // first block since prepare(): start at the gains instead of fading in, so the start doesn't depend on the block size
 
         // lining up summed cables into this lane: [0] the input, [1 + k] lane k
         AlignDelay feedL[kNumLanes + 1], feedR[kNumLanes + 1];
@@ -243,7 +244,7 @@ namespace wslane
 
         void prepare()
         {
-            alignL.prepare(); alignR.prepare(); last = lastSend = {}; wasPlaying = false; peak = 0.0f; xy = xx = yy = 0.0; hasRest = false;
+            alignL.prepare(); alignR.prepare(); last = lastSend = {}; wasPlaying = false; fresh = true; peak = 0.0f; xy = xx = yy = 0.0; hasRest = false;
             for (int k = 0; k <= kNumLanes; ++k) { feedL[k].prepare(); feedR[k].prepare(); feedUsed[k] = false; }
         }
     };
@@ -320,7 +321,7 @@ namespace wslane
             if (! p.plays[i]) continue;
             for (int k = 0; k < i; ++k)
                 if (feedsFrom (p.from[i], k))
-                    feed (i, k, laneL[k], laneR[k], mix[k].postFader ? mem[k].lastSend : Gains { 1.0f, 1.0f }, sendTo[k], ! mix[k].postFader);
+                    feed (i, k, laneL[k], laneR[k], mix[k].postFader ? (mem[k].fresh ? sendTo[k] : mem[k].lastSend) : Gains { 1.0f, 1.0f }, sendTo[k], ! mix[k].postFader);
             forgetUnused (i);
             fillInput (mix[i].input, laneL[i], laneR[i], laneL[i], laneR[i], n);
             run (i, laneL[i], laneR[i], n);
@@ -346,9 +347,10 @@ namespace wslane
             m.alignL.process (laneL[i], n, d);
             m.alignR.process (laneR[i], n, d);
             const auto g = gains (mix[i].levelDb, mix[i].pan, mix[i].invert, p.audible[i]);
-            mixInto (laneL[i], laneR[i], ioL, ioR, n, m.last, g);
+            mixInto (laneL[i], laneR[i], ioL, ioR, n, m.fresh ? g : m.last, g);
             m.last = g;
         }
+        for (int i = 0; i < kNumLanes; ++i) mem[i].fresh = false;
 
         // meters: each heard lane's level in the mix and its correlation with everything else in the mix
         int heardCount = 0;

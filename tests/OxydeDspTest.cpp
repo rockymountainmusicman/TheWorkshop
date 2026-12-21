@@ -85,6 +85,29 @@ int main()
         check (t12 > t0 * 2.0, "drive raises the third harmonic", t12);
     }
 
+    // reset() puts the hiss and drift generator back, so a render repeats exactly after a reset
+    {
+        Params p; p.hiss = 1.0; p.wow = p.flutter = 1.0;
+        Tape t; t.prepare (48000.0); t.update (p);
+        auto run = [&t] (unsigned seed)
+        {
+            std::vector<float> out;
+            unsigned s = seed;
+            for (int i = 0; i < 24000; ++i)
+            {
+                s = s * 1103515245u + 12345u;
+                float l = 0.1f * ((float) (s >> 9) / 4194304.0f - 1.0f), r = l;
+                t.process (l, r); out.push_back (l); out.push_back (r);
+            }
+            return out;
+        };
+        const auto first = run (1);
+        run (7);          // leave state behind
+        t.reset();
+        const auto again = run (1);
+        check (first == again, "reset: the same input renders bit-identically again");
+    }
+
     std::printf (fails == 0 ? "All Oxyde checks passed\n" : "Some Oxyde checks failed\n");
     return fails == 0 ? 0 : 1;
 }

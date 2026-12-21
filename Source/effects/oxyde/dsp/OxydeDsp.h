@@ -165,6 +165,7 @@ namespace oxyde
                 std::fill (dry[c].begin(), dry[c].end(), 0.0f);
             }
             wowPh = flutPh = 0.0; drift = 0.0;
+            rng = 22222u;   // same hiss and drift after every reset, so renders repeat
         }
 
         void update (const Params& np)

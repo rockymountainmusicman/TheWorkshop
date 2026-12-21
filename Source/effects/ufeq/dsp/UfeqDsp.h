@@ -154,7 +154,7 @@ namespace ufeq
     class Equalizer
     {
     public:
-        void prepare (double sampleRate) { fs = sampleRate; for (auto& st : state) for (auto& ch : st) for (auto& s : ch) s.z1 = s.z2 = 0; for (auto& b : cur) b = {}; dirty = true; }
+        void prepare (double sampleRate) { fs = sampleRate; for (auto& st : state) for (auto& ch : st) for (auto& s : ch) s.z1 = s.z2 = 0; for (auto& b : cur) b = {}; for (auto& b : tgt) b = {}; dirty = true; }
 
         void setBand (int i, const Band& b)
         {
@@ -170,7 +170,41 @@ namespace ufeq
                     if (reshape) state[i][c][s].z1 = state[i][c][s].z2 = 0;
                 }
         }
-        void doneUpdating() { dirty = false; }
+        void doneUpdating() { dirty = false; for (int i = 0; i < kNumBands; ++i) tgt[i] = cur[i]; }
+
+        // For automation: switches (on, type, slope, channel) jump, but frequency, gain and Q glide to the
+        // new value (see glide()), so moving a band doesn't click or overshoot.
+        void setTarget (int i, const Band& b)
+        {
+            if (i < 0 || i >= kNumBands) return;
+            tgt[i] = b;
+            const auto& c = cur[i];
+            if (dirty || c.on != b.on || c.type != b.type || c.slope != b.slope || c.channel != b.channel) setBand (i, b);
+        }
+
+        // moves every band a step of `samples` toward its target (about 15 ms to get there); call it every few samples
+        void glide (int samples)
+        {
+            const double a = 1.0 - std::exp (-(double) samples / (kGlideSeconds * fs));
+            for (int i = 0; i < kNumBands; ++i)
+            {
+                const Band& t = tgt[i];
+                if (cur[i] == t) continue;
+                Band b = cur[i];
+                const double lf = std::log (std::max (b.freq, 1.0)), tf = std::log (std::max (t.freq, 1.0));
+                const double lq = std::log (std::max (b.q, 0.01)),  tq = std::log (std::max (t.q, 0.01));
+                if (std::abs (tf - lf) < 1e-4 && std::abs (t.gainDb - b.gainDb) < 1e-3 && std::abs (tq - lq) < 1e-4) b = t;
+                else
+                {
+                    b.freq = std::exp (lf + a * (tf - lf));
+                    b.gainDb += a * (t.gainDb - b.gainDb);
+                    b.q = std::exp (lq + a * (tq - lq));
+                }
+                setBand (i, b);
+            }
+        }
+        static constexpr double kGlideSeconds = 0.015;
+        static constexpr int kGlideStep = 16;
 
         const Design& bandDesign (int i) const { return des[std::clamp (i, 0, kNumBands - 1)]; }
 
@@ -197,7 +231,7 @@ namespace ufeq
 
     private:
         double fs = 48000.0;
-        Band cur[kNumBands];
+        Band cur[kNumBands], tgt[kNumBands];
         Design des[kNumBands];
         Section state[kNumBands][2][4];
         bool dirty = true;

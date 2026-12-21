@@ -42,6 +42,26 @@ int main()
         CHECK (e < 1e-6f, "empty Workshop should pass the input (%g)", e);
     }
 
+    // ... from the very first sample, whatever the block size: no fade-in over the first block after prepare()
+    {
+        for (int blockSize : { 256, 37, 1 })
+        {
+            Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L, R0 = R;
+            r.mix[0].levelDb = -6.0f;                                    // a lane level, so there is a gain to (not) ramp to
+            float* pl[kNumLanes]; float* pr[kNumLanes];
+            for (int i = 0; i < kNumLanes; ++i) { pl[i] = r.bl[i].data(); pr[i] = r.br[i].data(); }
+            const auto p = plan (r.st, r.mix);
+            for (size_t s0 = 0; s0 < L.size(); s0 += (size_t) blockSize)
+            {
+                const int n = (int) std::min ((size_t) blockSize, L.size() - s0);
+                process (p, r.mix, r.mem.get(), L.data() + s0, R.data() + s0, n, pl, pr, [] (int, float*, float*, int) {});
+            }
+            const float g = std::pow (10.0f, -6.0f / 20.0f);
+            float e = 0; for (size_t i = 0; i < L.size(); ++i) e = std::max (e, std::max (std::abs (L[i] - g * L0[i]), std::abs (R[i] - g * R0[i])));
+            CHECK (e < 1e-6f, "first block after prepare should start at the lane level, %d-sample blocks (%g)", blockSize, e);
+        }
+    }
+
     // the L / R capture pair: lane A hears only the left input (x2, panned hard left), lane B only the right (inverted, hard right)
     {
         Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L, R0 = R;

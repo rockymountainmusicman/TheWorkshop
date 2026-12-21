@@ -47,6 +47,7 @@ private:
     ufeq::Equalizer eq;
     double sr = 48000.0;
     juce::SmoothedValue<float> outSm;
+    unsigned glidePos = 0;   // counts samples across blocks, so the glide doesn't depend on the block size
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (UfeqProcessor)
 };

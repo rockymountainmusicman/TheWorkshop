@@ -1090,7 +1090,13 @@ void WorkshopProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName ("WorkshopState"))
+        {
             scheduleState (std::move (xml));
+            // Hosts usually load sessions on the message thread: then rebuild right now, so audio processed straight
+            // after the load (an offline bounce right after opening a session) already uses the loaded rig and settings.
+            if (auto* mm = juce::MessageManager::getInstanceWithoutCreating(); mm != nullptr && mm->isThisTheMessageThread())
+                handleUpdateNowIfNeeded();
+        }
 }
 
 bool WorkshopProcessor::saveRigFile (const juce::File& f)

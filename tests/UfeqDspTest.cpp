@@ -79,6 +79,44 @@ int main()
         double gl, gr; measure (eq, 440, 0.1, 0.05, gl, gr);
         check (std::isfinite (gl) && std::isfinite (gr), "32 bands of every type and channel: stable", gl);
     }
+    // automating frequency, gain and Q: they glide, so the filters stay stable (jumping the coefficients every
+    // 64 samples used to blow up by hundreds of dB) and arrive exactly at the target
+    {
+        Equalizer eq; eq.prepare (fs);
+        unsigned s = 1;
+        auto u = [&s] { s = s * 1664525u + 1013904223u; return (double) (s >> 8) / 16777216.0; };
+        Band sw[kNumBands];
+        for (int i = 0; i < kNumBands; ++i) { sw[i].on = u() > 0.5; sw[i].type = std::min (kNumTypes - 1, (int) (u() * kNumTypes)); sw[i].slope = std::min (3, (int) (u() * 4)); sw[i].channel = std::min (kNumChannels - 1, (int) (u() * kNumChannels)); sw[i].freq = defaultFreq (i); eq.setBand (i, sw[i]); }
+        eq.doneUpdating();
+        double peak = 0;
+        for (int blk = 0; blk < 1500; ++blk)
+        {
+            for (int i = 0; i < kNumBands; ++i)
+            {
+                Band b = sw[i];
+                b.freq = 10 + 21990 * std::pow (u(), 4.0); b.gainDb = -30 + 60 * u(); b.q = 0.1 + 39.9 * std::pow (u(), 1 / 0.3);
+                eq.setTarget (i, b);
+            }
+            for (int n = 0; n < 64; ++n)
+            {
+                if (n % Equalizer::kGlideStep == 0) eq.glide (Equalizer::kGlideStep);
+                float l = (float) (0.2 * (u() - 0.5)), r = l;
+                eq.process (l, r);
+                peak = std::max (peak, (double) std::max (std::abs (l), std::abs (r)));
+            }
+        }
+        check (std::isfinite (peak) && peak < 100.0, "knob automation every 64 samples stays bounded (peak)", peak);
+
+        Band b; b.on = true; b.type = bell; b.freq = 1000; b.gainDb = 0; b.q = 1;
+        Equalizer g; g.prepare (fs); g.setBand (0, b); g.doneUpdating();
+        Band t = b; t.freq = 4000; t.gainDb = 12; t.q = 4;
+        g.setTarget (0, t);
+        for (int n = 0; n < (int) (fs * 0.3); n += Equalizer::kGlideStep) g.glide (Equalizer::kGlideStep);
+        Equalizer ref; ref.prepare (fs); ref.setBand (0, t);
+        double gl1, gr1, gl2, gr2;
+        measure (g, 4000, 0.1, 0.1, gl1, gr1); measure (ref, 4000, 0.1, 0.1, gl2, gr2);
+        check (std::abs (gl1 - gl2) < 1e-6, "a glide ends exactly on the target (+12 dB at 4 kHz)", gl1);
+    }
     std::printf (fails == 0 ? "All uFEQ checks passed\n" : "Some uFEQ checks failed\n");
     return fails == 0 ? 0 : 1;
 }
