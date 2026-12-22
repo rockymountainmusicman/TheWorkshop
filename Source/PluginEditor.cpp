@@ -75,20 +75,6 @@ void SlotRow::resized()
 }
 
 //==============================================================================
-PluginWindow::PluginWindow (juce::AudioProcessor& proc, const juce::String& title, std::function<void()> onClose)
-    : juce::DocumentWindow (title, juce::Colour (0xff1c1f26), juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton),
-      closeCallback (std::move (onClose))
-{
-    setUsingNativeTitleBar (true);
-    juce::AudioProcessorEditor* ed = proc.hasEditor() ? proc.createEditorIfNeeded() : nullptr;
-    if (ed == nullptr) ed = new juce::GenericAudioProcessorEditor (proc);
-    setContentOwned (ed, true);
-    setResizable (ed->isResizable(), false);
-    centreWithSize (getWidth(), getHeight());
-    setVisible (true);
-    toFront (true);
-}
-
 Vst3Card::Vst3Card (const juce::String& n, const juce::String& m, const juce::String& i, std::function<void()> openWindow)
     : name (n), maker (m), info (i)
 {
@@ -491,6 +477,7 @@ void WorkshopEditor::timerCallback()
 {
     if (! maximiseReady && juce::JUCEApplicationBase::isStandaloneApp())
         maximiseReady = enableMaximiseButton (*this);
+    for (auto& w : pluginWindows) w.second->followOwner();
     gateLed.set (processor.gateIsOpen.load() && gateOn.getToggleState());
     updateStatus();
 
@@ -746,10 +733,14 @@ void WorkshopEditor::openPluginWindow (juce::AudioProcessor* proc, const juce::S
 {
     if (proc == nullptr) return;
     auto it = pluginWindows.find (proc);
-    if (it != pluginWindows.end()) { it->second->toFront (true); return; }
+    if (it != pluginWindows.end())
+    {
+        if (! it->second->nativeWindowLost()) { it->second->bringForward(); return; }
+        pluginWindows.erase (it);
+    }
 
     juce::Component::SafePointer<WorkshopEditor> safe (this);
-    auto win = std::make_unique<PluginWindow> (*proc, title, [safe, proc]
+    auto win = std::make_unique<PluginWindow> (*proc, title, *this, [safe, proc]
     {
         juce::MessageManager::callAsync ([safe, proc]      // never delete a window from inside its own button handler
         {

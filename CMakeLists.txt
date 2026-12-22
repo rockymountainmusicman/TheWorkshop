@@ -68,6 +68,8 @@ target_sources(TheWorkshop PRIVATE
     Source/PluginProcessor.h
     Source/PluginEditor.cpp
     Source/PluginEditor.h
+    Source/PluginWindow.cpp
+    Source/PluginWindow.h
     Source/EffectFactory.cpp
     Source/EffectFactory.h
     Source/WindowTweaks.cpp
@@ -291,3 +293,16 @@ foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer Commander Oxyde Ufeq S
     target_include_directories(Workshop${fx}DspTest PRIVATE Source/effects/${fxdir}/dsp)
     add_test(NAME Workshop${fx}DspTest COMMAND Workshop${fx}DspTest)
 endforeach()
+
+# Opens real windows and checks that a hosted plugin's window stays in front of The Workshop (Windows only).
+if(WIN32)
+    juce_add_console_app(WorkshopPluginWindowTest PRODUCT_NAME "WorkshopPluginWindowTest")
+    target_sources(WorkshopPluginWindowTest PRIVATE tests/PluginWindowTest.cpp Source/PluginWindow.cpp)
+    target_include_directories(WorkshopPluginWindowTest PRIVATE Source)
+    target_compile_definitions(WorkshopPluginWindowTest PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(WorkshopPluginWindowTest PRIVATE
+        juce::juce_audio_processors
+        PUBLIC juce::juce_recommended_config_flags)
+    add_test(NAME WorkshopPluginWindowTest COMMAND WorkshopPluginWindowTest)
+endif()
