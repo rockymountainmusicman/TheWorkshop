@@ -324,6 +324,7 @@ WorkshopEditor::~WorkshopEditor()
     processor.cancelScan();
     if (scanThread != nullptr) scanThread->stopThread (70000);
     closeEmbedded();                      // the effect window must go before anything else
+    processor.editorBeingDeleted (this);  // plugin wrappers do this too; a program that builds The Workshop in may not
 }
 
 //==============================================================================
@@ -722,7 +723,11 @@ void WorkshopEditor::closePluginWindows()
 void WorkshopEditor::closeEmbedded()
 {
     closePluginWindows();
-    if (embedded != nullptr) content.removeChildComponent (embedded.get());
+    if (embedded != nullptr)
+    {
+        content.removeChildComponent (embedded.get());
+        embedded->processor.editorBeingDeleted (embedded.get());      // without this, createEditorIfNeeded() gives nothing the next time
+    }
     embedded.reset();
     if (card != nullptr) content.removeChildComponent (card.get());
     card.reset();
