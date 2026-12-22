@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "PluginWindow.h"
 #include "Vst3Picker.h"
 #include "PatchbayView.h"
 #include <map>
@@ -52,16 +53,6 @@ public:
     }
 private:
     bool on = false;
-};
-
-// Window that shows a hosted plugin's own editor.
-class PluginWindow : public juce::DocumentWindow
-{
-public:
-    PluginWindow (juce::AudioProcessor& proc, const juce::String& title, std::function<void()> onClose);
-    void closeButtonPressed() override { if (closeCallback) closeCallback(); }
-private:
-    std::function<void()> closeCallback;
 };
 
 // Shown in place of an embedded effect window when the selected slot is a hosted VST3 plugin.
