@@ -1,0 +1,5 @@
+id: ufeq
+class: UfeqProcessor
+name: uFEQ
+order: 220
+blurb: 32-band fine-tune parametric EQ, each band stereo / mid / side / left / right

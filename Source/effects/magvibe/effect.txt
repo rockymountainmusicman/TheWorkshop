@@ -1,0 +1,5 @@
+id: magvibe
+class: MagVibeProcessor
+name: MagVibe
+order: 110
+blurb: Optical LED/LDR vibrato and tremolo

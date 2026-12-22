@@ -1,0 +1,5 @@
+id: octavefuzz
+class: OctaveFuzzProcessor
+name: Octave Fuzz
+order: 40
+blurb: Octave-up fuzz with a full-wave rectifier

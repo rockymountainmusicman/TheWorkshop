@@ -1,19 +1,26 @@
-# Adding GateKeeper and Quiet On The Set to The Workshop
+# Adding a plugin to The Workshop (and to Modular DAW)
 
-Copy everything in this folder into `Desktop\TheWorkshop`, keeping the folders, and let it replace the files it asks about.
+One command, with the plugin's repository next to this one:
 
-New folders:
-- Source/effects/gatekeeper/  (GateKeeper)
-- Source/effects/quiet/       (Quiet On The Set)
-- tests/GateKeeperDspTest.cpp, tests/QuietDspTest.cpp
+    python tools/bundle-effect.py ../PreAmble --blurb "Eleven microphone preamps in one"
 
-Replaced files (your current Desktop versions as of 21 Dec 2026, 01:20 UTC, with only these lines changed):
-- CMakeLists.txt: the two effects' sources added after SpaceWheel; GateKeeper and Quiet added to the DSP test loop
-- Source/EffectFactory.h: GateKeeper and Quiet added at the end of the list, kNumEffects 23 -> 25
-- Source/EffectFactory.cpp: the two includes, menu entries and create lines
-- tests/DspCoexistTest.cpp: both DSP headers included
-- README.md: twenty-three -> twenty-five, table rows, a section for each, and the list of effects that also come as separate plugins
+It copies the plugin into `Source/effects/<id>` with a small `effect.txt` (id, class, name, description, place in the menu). The build
+looks for those files, so the effect is in the **Add effect** menu after the next build. There is no list to edit. Commit the new folder.
 
-If you have changed any of those five files since then, merge by hand: each change is listed above and in the effects' own notes.
-Saved rigs are not affected (they store each effect by its text id, and the new ones are only added).
-Then commit and push; GitHub Actions builds The Workshop and its installer as before.
+- **Updating** an effect that was added this way: run the same command again, without `--blurb`. Make changes in the plugin's own
+  repository, because this overwrites the copy here.
+- **The plugin's tests** in its `tests` folder come along when they don't need JUCE, and run with the others.
+- **Fonts and pictures** compiled in with `juce_add_binary_data` come along too. They need their own `NAMESPACE`, and `HEADER_NAME`
+  must be that name with `.h`.
+- **Never change an `id`**: saved rigs and sessions find the effect by it.
+- **Modular DAW** builds the same folder in through `cmake/WorkshopChain.cmake`, so it has the new effect once it points at the new
+  commit of this repository.
+
+Effects that load an impulse response or a NAM model should implement `Source/AssetUser.h`, so rigs can carry the file.
+
+## Checking a change
+
+    cmake --build build --target WorkshopChainBench
+
+Then run it with `--panels` (every effect's panel shows, also when its window is opened again), without anything for CPU use, or
+with `--render`, `--effects` or `--rest` and a folder to compare the sound of two builds. See the top of `tests/ChainBench.cpp`.

@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with twenty-five effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
+One program with thirty effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
 any way you like with **TheVirtualPatchbay**. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
@@ -37,6 +37,8 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | TheDynamo | 23 dynamics in one: tube vari-mu, optical, FET, diode-bridge and VCA compressors, broadcast limiters, a three-band optical, a gate and a transient shaper, with makeup and mix |
 | RaQ | Twelve outboard EQs in a four-slot rack: inductor, passive tube, stepped, air, sweep, parametric, console and graphic units, each with its own panel, drive and trim |
 | UltimateFX | 13 classic effects in one: digital reverbs and a gold-foil plate (with gate, reverse and freeze), delays with sweep and hold, a two-voice harmonizer, a four-depth spatial chorus and a sonic enhancer, with the vintage converters' colour |
+| PreAmble | Eleven microphone preamps in one: valve, transistor and transformer models from clean to pushed, each with its own panel |
+| Sand Plate | Tremolo and phase in space: the sound shakes a brass plate in 24 slices and two travelling horns, one for each ear, hear it; free or tempo synced |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to
@@ -237,7 +239,7 @@ The Windows installer can also create desktop shortcuts for every standalone app
 
 ## Build
 Push to GitHub. The Actions workflow builds the VST3 and standalone app for Windows, macOS and Linux with JUCE 8 and runs
-a test that checks all twenty-five effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
+a test that checks the effects' DSP code compiles together and runs each effect's own DSP tests and the Side / Pan routing test.
 The Windows run also produces `TheWorkshop-installer` (unsigned; SmartScreen will warn), which installs `TheWorkshopPackInstaller.exe`
 next to the app for **Export pack**.
 
@@ -249,10 +251,9 @@ NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build 
 
 ## Layout
 `Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/dsp/LaneMix.h` is the lane engine (routing plan, delay
-compensation, mixing; tested in `tests/LaneTest.cpp`), `Source/dsp/Patchbay.h` the ready-made routings, `Source/PatchbayView.*` the view. `Source/EffectFactory.*` lists the twenty-five effects.
+compensation, mixing; tested in `tests/LaneTest.cpp`), `Source/dsp/Patchbay.h` the ready-made routings, `Source/PatchbayView.*` the view. `Source/EffectFactory.*` makes the effects, which the build finds by their `effect.txt` (see `HOW-TO-ADD.md`).
 `Source/effects/<name>/` holds each effect exactly as it ships as a separate plugin (processor, editor, DSP).
-To add another effect: put its files in a new folder, add it to `EffectType`, `kInfo` and `createEffect`, and list its
-two .cpp files in CMakeLists.txt. Remove the effect's own `createPluginFilter()` from its PluginProcessor.cpp.
+To add another effect, or update one from its own repository, run `tools/bundle-effect.py`: see `HOW-TO-ADD.md`.
 
 ## Installing (Windows, Mac and Linux)
 

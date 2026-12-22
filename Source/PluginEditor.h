@@ -211,7 +211,7 @@ private:
 
     std::array<std::unique_ptr<LaneTab>, WorkshopProcessor::kNumChains> tabs;     // in display order: A, B, C, D, Bus
     juce::TextButton patchBtn { "TheVirtualPatchbay" };
-    std::unique_ptr<PatchbayView> patchbay;
+    std::unique_ptr<WorkshopPatchbayView> patchbay;
     bool patchbayShown = false;
     juce::ToggleButton busOn { "Bus on" };
     juce::Label statusLabel;

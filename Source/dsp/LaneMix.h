@@ -207,13 +207,15 @@ namespace wslane
         {
             if (buf.empty()) return;
             delay = std::clamp (delay, 0, kCapacity - 1);
-            for (int i = 0; i < n; ++i)
+            while (n > 0)                        // in runs that don't wrap, so they are plain copies
             {
-                buf[(size_t) pos] = x[i];
-                int rd = pos - delay;
-                if (rd < 0) rd += kCapacity;
-                x[i] = buf[(size_t) rd];
-                if (++pos == kCapacity) pos = 0;
+                const int rd = pos >= delay ? pos - delay : pos - delay + kCapacity;
+                int len = std::min ({ n, kCapacity - pos, kCapacity - rd });
+                if (delay > 0) len = std::min (len, delay);        // what is read must have been written
+                std::copy (x, x + len, buf.begin() + pos);
+                if (delay > 0) std::copy (buf.begin() + rd, buf.begin() + rd + len, x);
+                pos += len; if (pos == kCapacity) pos = 0;
+                x += len; n -= len;
             }
         }
 
@@ -361,6 +363,14 @@ namespace wslane
             if (! p.heard[i]) continue;
             const auto g = m.last;
             float pk = 0.0f;
+            if (heardCount <= 1)                                        // nothing to compare it with: only its level
+            {
+                for (int k = 0; k < n; ++k) pk = std::max (pk, std::max (std::abs (laneL[i][k] * g.l), std::abs (laneR[i][k] * g.r)));
+                m.hasRest = false;
+                m.xy = m.xx = m.yy = 0.0;
+                m.peak = std::max (pk, m.peak);
+                continue;
+            }
             double xy = 0, xx = 0, yy = 0;
             for (int k = 0; k < n; ++k)
             {

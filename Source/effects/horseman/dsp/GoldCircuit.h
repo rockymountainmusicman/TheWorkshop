@@ -179,6 +179,7 @@ public:
         c9HP.c    = highpass1 (3.3, fs);       // C9 1u into ~48k
         clipLP.c  = lowpass1 (1500.0, fs);     // R16 47k with C11 2n2
         outHP.c   = highpass1 (3.4, fs);       // C15 4u7 into the level pot
+        clip.prepare (fs, 2000.0, std::abs (clipperTable().f (parts::railVolts)));
         reset();
         current = target;
         bypassMix = target.active ? 1.0 : 0.0;
@@ -189,7 +190,7 @@ public:
     {
         inHP.reset(); cleanHP.reset(); c3HP.reset(); c9HP.reset();
         clipLP.reset(); outHP.reset(); stage.reset(); treble.reset(); clipper.reset();
-        rail1.reset(); diodes.reset(); rail2.reset(); cleanMatch[0].reset(); cleanMatch[1].reset();
+        clip.reset(); rail2.reset(); cleanMatch[0].reset(); cleanMatch[1].reset();
     }
 
     void setTarget (const ChannelParams& p) { target = p; }
@@ -221,8 +222,9 @@ public:
 
         // gain path
         double g = stage.process (c3HP.process (buf));
-        g = rail1.process (g);                           // railVolts tanh (g / railVolts), alias-suppressed
-        g = diodes.process (c9HP.process (g));           // the diode clipper, alias-suppressed
+        // railVolts tanh (g / railVolts), C9's 3 Hz coupling (run first), then the diode clipper: alias-suppressed as a pair
+        // with the band split (ADAA on the band below 2 kHz, their describing-function gain above)
+        g = clip.process (c9HP.process (g));
         g = clipLP.process (g) * clippedGain;
 
         // summing amp -> treble -> level. The clean side goes through the same linear response as the two ADAA
@@ -249,8 +251,8 @@ private:
     double bypassMix = 1.0, cleanGain = 5.0;
     Biquad inHP, cleanHP, c3HP, c9HP, clipLP, outHP, stage, treble;
     DiodeClipper clipper;                            // the plain clipper (kept for the tests and the editor)
-    ufx::adaa::Shaper<ufx::adaa::SoftLimit> rail1 { { parts::railVolts } }, rail2 { { parts::railVolts } };
-    ufx::adaa::Shaper<ufx::adaa::TableRef> diodes { { &clipperTable() } };
+    ufx::adaa::SplitShaper<ufx::adaa::SoftLimit, ufx::adaa::TableRef> clip { { parts::railVolts }, { &clipperTable() } };
+    ufx::adaa::Shaper<ufx::adaa::SoftLimit> rail2 { { parts::railVolts } };
     ufx::adaa::LinearMatch cleanMatch[2];
 };
 

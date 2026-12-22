@@ -1,0 +1,5 @@
+id: horseman
+class: TheHorsemanProcessor
+name: The Horseman
+order: 50
+blurb: Clean-blend transparent overdrive

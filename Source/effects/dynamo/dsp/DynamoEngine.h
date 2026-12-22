@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include "Adaa.h"
 
 namespace dynamo
 {
@@ -193,12 +194,18 @@ public:
         for (auto& e : slow) e = 0;
         for (auto& e : rms) e = 0;
         fb = {}; hp = {}; dc = {}; dcx = {};
+        for (int c = 0; c < 2; ++c) { colAdaa[(size_t) c] = {}; colComp[(size_t) c].reset(); dryMatch[(size_t) c].reset(); }
         for (auto& b : bandEnv) b = {};
         gateGain = { 0, 0 }; holdLeft = { 0, 0 }; gateLevel = 0; optoMemory = 0;
         trFast = {}; trSlow = {};
         lastStyle = -1; lastMode = -1;
         preparedSplit = -1;
     }
+
+    // audio thread: an outside key (sidechain) for the next process() call, or nullptr for the processor's own signal.
+    // The compressor and gate styles listen to it (through the sidechain high-pass); multiband and transient styles
+    // always hear themselves.
+    void setKey (const float* l, const float* r) { keyL = l; keyR = r; }
 
     // audio thread: stereo in place
     void process (float* l, float* r, int n)
@@ -215,19 +222,22 @@ public:
             const float dry[2] = { l[i], r[i] };
             ip = std::max (ip, std::max (std::abs (x[0]), std::abs (x[1])));
             float gr = 0;
+            const float key[2] = { keyL != nullptr ? keyL[i] : 0.0f, keyR != nullptr ? keyR[i] : 0.0f };
+            const float* k = keyL != nullptr && keyR != nullptr ? key : nullptr;
             switch (v.engine)
             {
-                case Engine::gate:      gr = gateSample (x, hpA); break;
+                case Engine::gate:      gr = gateSample (x, hpA, k); break;
                 case Engine::transient: gr = transientSample (x); break;
                 case Engine::multiband: gr = multibandSample (x, v); break;
-                default:                gr = compSample (x, v, hpA); break;
+                default:                gr = compSample (x, v, hpA, k); break;
             }
             grMax = std::max (grMax, gr);
             for (int c = 0; c < 2; ++c)
             {
                 float y = colour (c, x[c], v) * makeG * outG;   // makeup: back up after the gain reduction
                 y = lowTone.run (c, y); y = highTone.run (c, y);
-                y = dry[c] + (y - dry[c]) * wet;
+                const float d = (float) dryMatch[(size_t) c].process (dry[c]);   // through the colour's linear response
+                y = d + (y - d) * wet;
                 (c == 0 ? l : r)[i] = y;
                 op = std::max (op, std::abs (y));
             }
@@ -238,7 +248,12 @@ public:
 private:
     static constexpr double kPi = 3.14159265358979323846;
     double sr = 48000.0;
+    const float* keyL = nullptr;
+    const float* keyR = nullptr;
     std::array<float, 2> env {}, slow {}, rms {}, fb {}, hp {}, dc {}, dcx {};
+    std::array<ufx::adaa::QuadAdaa2, 2> colAdaa;        // the colour curves, alias-suppressed (see colour())
+    std::array<ufx::adaa::Compensator, 2> colComp;
+    std::array<ufx::adaa::LinearMatch, 2> dryMatch;     // the dry side through the same linear response, for the mix
     std::array<std::array<float, 2>, 3> bandEnv {};
     std::array<float, 2> gateGain {}, holdLeft {}, trFast {}, trSlow {};
     float optoMemory = 0, gateLevel = 0;
@@ -289,7 +304,7 @@ private:
         return over > 0 ? s * over : 0.0f;
     }
 
-    float compSample (float* x, const Voice& v, float hpA)
+    float compSample (float* x, const Voice& v, float hpA, const float* key)
     {
         const int m = std::clamp (mode.load(), 0, 3);
         const int st = style.load();
@@ -312,7 +327,7 @@ private:
         float lev[2];
         for (int c = 0; c < 2; ++c)
         {
-            float d = feedback ? fb[(size_t) c] : x[c];
+            float d = key != nullptr ? key[c] : feedback ? fb[(size_t) c] : x[c];   // a key: the detector hears it instead
             if (hpA > 0) { const float h = d - hp[(size_t) c]; hp[(size_t) c] = d + hpA * (hp[(size_t) c] - d); d = h; }   // the sidechain high-pass
             if (thrust) d = d * 1.6f - hp[(size_t) c] * 0.6f;                                                            // listens less to the lows
             if (v.rms) { rms[(size_t) c] = rms[(size_t) c] * 0.999f + d * d * 0.001f; lev[c] = std::sqrt (rms[(size_t) c] * 2.0f); }
@@ -378,7 +393,7 @@ private:
         return grMax;
     }
 
-    float gateSample (float* x, float hpA)
+    float gateSample (float* x, float hpA, const float* key)
     {
         const bool duck = mode.load() == 1;
         const float t = thresholdDb.load(), range = std::max (0.0f, rangeDb.load());
@@ -387,7 +402,7 @@ private:
         float lev = 0;
         for (int c = 0; c < 2; ++c)
         {
-            float d = x[c];
+            float d = key != nullptr ? key[c] : x[c];
             if (hpA > 0) { const float h = d - hp[(size_t) c]; hp[(size_t) c] = d + hpA * (hp[(size_t) c] - d); d = h; }   // the key filter
             lev = std::max (lev, std::abs (d));
         }
@@ -425,23 +440,32 @@ private:
         return std::max (0.0f, -gDb);
     }
 
-    // the colour of the style's circuit, CHARACTER scaling it from none (0) to twice the style's own (1)
+    // the colour of the style's circuit, CHARACTER scaling it from none (0) to twice the style's own (1).
+    // Alias-suppressed without oversampling: second-order ADAA taken by quadrature (the curves change with the knobs
+    // every sample), then the compensator, so the colour adds its harmonics without folding the ones above Nyquist
+    // back down. It runs even at zero colour (as a flat filter), so its history stays continuous as the colour fades.
     float colour (int c, float y, const Voice& v)
     {
         const int m = std::clamp (mode.load(), 0, 3);
         float amt = v.drive * character.load() * 2.0f;
         if (style.load() == kDistortionist) amt = m == 1 ? 0.5f * character.load() * 2 : m == 2 ? 0.9f * character.load() * 2 : amt * 0.3f;
-        if (amt <= 0.001f) return y;
-        float out = y;
-        switch (v.colour)
+        const double a = amt <= 0.001f ? 0.0 : (double) amt;
+        const Colour col = a > 0.0 ? v.colour : Colour::clean;
+        auto curve = [a, col] (double y) -> double
         {
-            case Colour::tube:   out = y + amt * 0.25f * y * y - amt * 0.05f * y * y * y; break;          // even, gentle
-            case Colour::fet:    { const float k = 1 + amt * 1.5f; out = std::tanh (y * k) / k * (1 + amt * 0.15f * std::min (1.0f, std::abs (y) * 4)); break; }   // odd, bitey
-            case Colour::diode:  out = y > 0 ? std::tanh (y * (1 + amt)) / (1 + amt) : y * (1 - amt * 0.08f * y); break;   // asymmetric
-            case Colour::iron:   out = y - amt * 0.12f * y * y * y + amt * 0.04f * y * y; break;          // transformer
-            case Colour::tape:   { const float k = 1 + amt * 2.0f; out = std::tanh (y * k) / k; break; }   // soft tape compression
-            case Colour::clean:  break;
-        }
+            switch (col)
+            {
+                case Colour::tube:   return y + a * 0.25 * y * y - a * 0.05 * y * y * y;          // even, gentle
+                case Colour::fet:    { const double k = 1 + a * 1.5; return std::tanh (y * k) / k * (1 + a * 0.15 * std::min (1.0, std::abs (y) * 4)); }   // odd, bitey
+                case Colour::diode:  return y > 0 ? std::tanh (y * (1 + a)) / (1 + a) : y * (1 - a * 0.08 * y);   // asymmetric
+                case Colour::iron:   return y - a * 0.12 * y * y * y + a * 0.04 * y * y;          // transformer
+                case Colour::tape:   { const double k = 1 + a * 2.0; return std::tanh (y * k) / k; }   // soft tape compression
+                case Colour::clean:  break;
+            }
+            return y;
+        };
+        const float out = (float) colComp[(size_t) c].process (colAdaa[(size_t) c].process ((double) y, curve));
+        if (a <= 0.0) return out;
         // the even terms add DC: a slow blocker takes it out
         dc[(size_t) c] = 0.9995f * dc[(size_t) c] + out - dcx[(size_t) c];
         dcx[(size_t) c] = out;

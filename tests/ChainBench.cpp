@@ -1,0 +1,317 @@
+// What The Workshop's chain costs, and whether a change to it changed the sound.
+//   WorkshopChainBench                 CPU of an empty Workshop, common chains and every effect, at 44.1 kHz / 1024
+//   WorkshopChainBench --effect ID [SECONDS]   one effect only, for a profiler
+//   WorkshopChainBench --windows       CPU of the open window with each effect showing (needs a screen, or xvfb-run)
+//   WorkshopChainBench --panels [DIR]  checks that every effect's panel shows in the window (needs a screen); pictures into DIR
+//   WorkshopChainBench --rest DIR      each effect's output around a 100 s silence, to check that resting is not heard
+//   WorkshopChainBench --effects DIR   each effect's output by itself, to compare two builds
+//   WorkshopChainBench --render DIR    writes the output of a set of rigs as raw floats; compare two builds with cmp
+#include "PluginProcessor.h"
+#include <chrono>
+#include <cstdio>
+#include <ctime>
+#include <random>
+#include <set>
+
+namespace
+{
+constexpr double kRate = 44100.0;
+
+juce::AudioBuffer<float> material (int n)          // plucked notes with pauses, a different one on each side, and a little noise
+{
+    juce::AudioBuffer<float> b (2, n);
+    std::mt19937 g (7); std::uniform_real_distribution<float> d (-1, 1);
+    for (int c = 0; c < 2; ++c)
+    {
+        double ph = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            const int step = (int) (kRate * 0.3), k = i / step, at = i % step;
+            const double f = 82.4 * std::pow (2.0, ((k * 5 + c * 7) % 24) / 12.0);
+            ph += f / kRate;
+            const double env = k % 8 == 7 ? 0.0 : std::exp (-at / (kRate * 0.12));
+            const double s = 2.0 * (ph - std::floor (ph)) - 1.0;
+            b.setSample (c, i, (float) (0.35 * env * s) + 0.0005f * d (g));
+        }
+    }
+    return b;
+}
+
+// microseconds per block over the middle of the run, best of three
+double cost (juce::AudioProcessor& p, const juce::AudioBuffer<float>& in, int block, double seconds)
+{
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> b (2, block);
+    double best = 1e9;
+    for (int run = 0; run < 3; ++run)
+    {
+        const int blocks = (int) (seconds * kRate / block);
+        double total = 0;
+        for (int i = 0; i < blocks; ++i)
+        {
+            const int at = (i * block) % (in.getNumSamples() - block);
+            for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, in, c, at, block);
+            const auto t0 = std::chrono::steady_clock::now();
+            p.processBlock (b, midi);
+            total += std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - t0).count();
+        }
+        best = std::min (best, total / blocks);
+    }
+    return best;
+}
+
+void line (const juce::String& name, double us, int block)
+{
+    std::printf ("%-44s %9.2f us  %7.3f %%\n", name.toRawUTF8(), us, 100.0 * us / (block / kRate * 1e6));
+    std::fflush (stdout);
+}
+
+int add (WorkshopProcessor& w, int chain, const char* id)
+{
+    EffectType t; if (! effectFromId (id, t)) { std::printf ("no effect %s\n", id); std::exit (1); }
+    return w.addEffect (chain, t);
+}
+void param (WorkshopProcessor& w, const char* id, float v) { auto* p = w.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); }
+
+using Setup = std::function<void (WorkshopProcessor&)>;
+struct Rig { const char* name; Setup setup; };
+const std::vector<Rig>& rigs()
+{
+    static const std::vector<Rig> r {
+        { "empty", [] (auto&) {} },
+        { "empty-gate", [] (auto& w) { param (w, "gate", 1); } },
+        { "empty-master-6", [] (auto& w) { param (w, "master", -6); } },
+        { "empty-mix50", [] (auto& w) { param (w, "mix", 50); } },
+        { "empty-bypass", [] (auto& w) { param (w, "bypass", 1); } },
+        { "empty-laneA-pan", [] (auto& w) { w.getLane (0).pan = 0.5f; w.getLane (0).levelDb = -3.0f; } },
+        { "empty-laneA-align", [] (auto& w) { w.getLane (0).alignMs = 5.0f; } },
+        { "empty-laneA-muted", [] (auto& w) { w.getLane (0).mute = true; } },
+        { "empty-laneB-to-mix", [] (auto& w) { w.getLane (1).out = wslane::outMix; } },
+        { "one-king", [] (auto& w) { add (w, 0, "king"); } },
+        { "one-king-bypassed", [] (auto& w) { w.setSlotBypass (0, add (w, 0, "king"), true); } },
+        { "all-bypassed", [] (auto& w) { for (auto* id : { "king", "quiet", "the80s", "darkone" }) w.setSlotBypass (0, add (w, 0, id), true); w.setSlotBypass (1, add (w, 1, "steward"), true); } },
+        // no tuner in here: it opens muted, and the effects after it would only be measured on silence
+        { "guitar-chain", [] (auto& w) { for (auto* id : { "king", "bulbs", "g7", "the80s" }) add (w, 0, id); add (w, 1, "darkone"); add (w, 1, "steward"); } },
+        { "lanes-split", [] (auto& w)
+            {
+                add (w, 0, "king");
+                add (w, 2, "bulbs"); add (w, 3, "quiet"); add (w, 4, "wyde"); add (w, 1, "steward");
+                for (int k : { 1, 2 }) { w.getLane (k).from = wslane::fromLane (0); w.getLane (k).pan = k == 1 ? -0.64f : 0.64f; w.getLane (k).postFader = true; }
+                w.getLane (3).from = wslane::fromLane (1) | wslane::fromLane (2);
+            } },
+        { "sides", [] (auto& w) { const int a = add (w, 0, "quiet"); w.setSlotSide (0, a, wsroute::leftOnly); const int b = add (w, 0, "king"); w.setSlotSide (0, b, wsroute::monoPan); w.setSlotPan (0, b, 0.3f); w.setSlotAlign (0, b, 3.0f); w.setSlotInvert (0, b, true); } },
+        { "bus-off", [] (auto& w) { add (w, 0, "king"); add (w, 1, "quiet"); param (w, "buson", 0); } },
+    };
+    return r;
+}
+}
+
+// sound, a long silence (effects rest), and sound again
+juce::AudioBuffer<float> withSilence (const juce::AudioBuffer<float>& a)
+{
+    const int n = a.getNumSamples(), gap = (int) (kRate * 100);
+    juce::AudioBuffer<float> b (2, 2 * n + gap); b.clear();
+    for (int c = 0; c < 2; ++c) { b.copyFrom (c, 0, a, c, 0, n); b.copyFrom (c, n + gap, a, c, 0, n); }
+    return b;
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const int block = 1024;
+    const auto audio = material ((int) (kRate * 6));
+
+    if (argc > 2 && juce::String (argv[1]) == "--render")
+    {
+        const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
+        dir.createDirectory();
+        for (auto& rig : rigs())
+        {
+            WorkshopProcessor w;
+            w.setPlayConfigDetails (2, 2, kRate, block);
+            rig.setup (w);
+            w.prepareToPlay (kRate, block);
+            juce::MidiBuffer midi;
+            auto out = audio;
+            const int sizes[] = { 1024, 1024, 64, 333, 1024, 1, 2500 };      // hosts vary their blocks; one is over the prepared size
+            for (int at = 0, k = 0; at < out.getNumSamples(); ++k)
+            {
+                const int n = juce::jmin (sizes[k % 7], out.getNumSamples() - at);
+                float* p[2] = { out.getWritePointer (0, at), out.getWritePointer (1, at) };
+                juce::AudioBuffer<float> b (p, 2, n);
+                w.processBlock (b, midi);
+                if (k == 90) { w.getLane (0).levelDb = w.getLane (0).levelDb.load() - 4.0f; }                 // moves while playing
+                if (k == 140) w.getLane (0).levelDb = w.getLane (0).levelDb.load() + 4.0f;
+                if (k == 180) add (w, 0, "wyde");                                                            // an effect goes in, and out again
+                if (k == 220) w.removeSlot (0, w.getNumSlots (0) - 1);
+                at += n;
+            }
+            auto f = dir.getChildFile (juce::String (rig.name) + ".f32");
+            f.deleteFile();
+            juce::FileOutputStream o (f);
+            for (int c = 0; c < 2; ++c) o.write (out.getReadPointer (c), sizeof (float) * (size_t) out.getNumSamples());
+        }
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[1]) == "--effects")    // --effects DIR: each effect by itself, as it opens
+    {
+        const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
+        dir.createDirectory();
+        for (int i = 0; i < kNumEffects; ++i)
+        {
+            auto e = createEffect ((EffectType) i);
+            e->setPlayConfigDetails (2, 2, kRate, block);
+            e->prepareToPlay (kRate, block);
+            juce::MidiBuffer midi;
+            auto out = audio;
+            for (int at = 0; at < out.getNumSamples(); at += block)
+            {
+                float* p[2] = { out.getWritePointer (0, at), out.getWritePointer (1, at) };
+                juce::AudioBuffer<float> b (p, 2, juce::jmin (block, out.getNumSamples() - at));
+                e->processBlock (b, midi);
+            }
+            auto f = dir.getChildFile (juce::String (effectInfo ((EffectType) i).id) + ".f32");
+            f.deleteFile();
+            juce::FileOutputStream o (f);
+            for (int c = 0; c < 2; ++c) o.write (out.getReadPointer (c), sizeof (float) * (size_t) out.getNumSamples());
+        }
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[1]) == "--rest")       // --rest DIR: each effect in a Workshop with a 100 s silence in the middle
+    {
+        const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
+        dir.createDirectory();
+        for (int i = 0; i < kNumEffects; ++i)
+        {
+            WorkshopProcessor w;
+            w.setPlayConfigDetails (2, 2, kRate, block);
+            w.addEffect (0, (EffectType) i);
+            w.prepareToPlay (kRate, block);
+            juce::MidiBuffer midi;
+            auto out = withSilence (audio);
+            for (int at = 0; at < out.getNumSamples(); at += block)
+            {
+                float* p[2] = { out.getWritePointer (0, at), out.getWritePointer (1, at) };
+                juce::AudioBuffer<float> b (p, 2, juce::jmin (block, out.getNumSamples() - at));
+                w.processBlock (b, midi);
+            }
+            auto f = dir.getChildFile (juce::String (effectInfo ((EffectType) i).id) + ".f32");
+            f.deleteFile();
+            juce::FileOutputStream o (f);
+            for (int c = 0; c < 2; ++c) o.write (out.getReadPointer (c), sizeof (float) * (size_t) out.getNumSamples());
+        }
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[1]) == "--effect")
+    {
+        EffectType t; if (! effectFromId (argv[2], t)) return 1;
+        auto p = createEffect (t);
+        p->setPlayConfigDetails (2, 2, kRate, block);
+        p->prepareToPlay (kRate, block);
+        line (effectInfo (t).name, cost (*p, audio, block, argc > 3 ? juce::String (argv[3]).getDoubleValue() : 3.0), block);
+        return 0;
+    }
+
+    if (argc > 1 && juce::String (argv[1]) == "--panels")
+    {
+        // every effect's panel has to be there: added while the window is open, after another slot, and in a reopened window
+        int blank = 0;
+        WorkshopProcessor w;
+        w.setPlayConfigDetails (2, 2, kRate, block);
+        w.prepareToPlay (kRate, block);
+        auto pump = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        auto look = [&] (juce::AudioProcessorEditor& ed, const juce::String& what)
+        {
+            pump (120);
+            const auto img = ed.createComponentSnapshot (ed.getLocalBounds());
+            const juce::Rectangle<int> r (img.getWidth() * 34 / 100, img.getHeight() * 25 / 100, img.getWidth() * 60 / 100, img.getHeight() * 60 / 100);
+            std::set<juce::uint32> colours;
+            for (int y = r.getY(); y < r.getBottom(); y += 3) for (int x = r.getX(); x < r.getRight(); x += 3) colours.insert (img.getPixelAt (x, y).getARGB());
+            const bool ok = colours.size() > 60;
+            if (! ok) ++blank;
+            std::printf ("%s  %-44s %d colours\n", ok ? "ok   " : "BLANK", what.toRawUTF8(), (int) colours.size()); std::fflush (stdout);
+            if (argc > 2)
+            {
+                auto f = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]).getChildFile (juce::File::createLegalFileName (what) + ".png");
+                f.getParentDirectory().createDirectory(); f.deleteFile();
+                juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (img, o);
+            }
+        };
+        std::unique_ptr<juce::AudioProcessorEditor> ed (w.createEditor());
+        auto show = [&] { ed->addToDesktop (juce::ComponentPeer::windowHasTitleBar | juce::ComponentPeer::windowAppearsOnTaskbar); ed->setVisible (true); };
+        show();
+        for (int i = 0; i < kNumEffects; ++i)
+        {
+            const int at = w.addEffect (0, (EffectType) i);
+            if (at >= 0) w.selectedSlot = at;
+            look (*ed, juce::String (effectInfo ((EffectType) i).name) + " added");
+            // the window closed and opened again (the first slot goes, so this effect is the only one)
+            ed.reset();
+            while (w.getNumSlots (0) > 1) w.removeSlot (0, 0);
+            w.selectedSlot = 0;
+            ed.reset (w.createEditor()); show();
+            look (*ed, juce::String (effectInfo ((EffectType) i).name) + " reopened");
+        }
+        return blank;
+    }
+
+    if (argc > 1 && juce::String (argv[1]) == "--windows")
+    {
+        juce::MidiBuffer midi;
+        for (int i = -1; i < kNumEffects; ++i)
+        {
+            WorkshopProcessor w;
+            w.setPlayConfigDetails (2, 2, kRate, block);
+            w.prepareToPlay (kRate, block);
+            if (i >= 0) { w.addEffect (0, (EffectType) i); w.selectedSlot = 0; }
+            std::unique_ptr<juce::AudioProcessorEditor> ed (w.createEditor());
+            ed->addToDesktop (juce::ComponentPeer::windowHasTitleBar | juce::ComponentPeer::windowAppearsOnTaskbar); ed->setVisible (true);
+            auto run = [&] (double seconds)          // audio at its real pace, so the meters and pictures move
+            {
+                juce::AudioBuffer<float> b (2, block);
+                double audioCpu = 0;
+                const auto from = juce::Time::getMillisecondCounterHiRes();
+                const auto cpu0 = std::clock();
+                for (int k = 0; juce::Time::getMillisecondCounterHiRes() - from < seconds * 1000.0; ++k)
+                {
+                    const auto a0 = std::clock();
+                    for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, audio, c, (k * block) % (audio.getNumSamples() - block), block);
+                    w.processBlock (b, midi);
+                    audioCpu += (double) (std::clock() - a0);
+                    const auto due = from + (k + 1) * block / kRate * 1000.0;
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (juce::jmax (1, (int) (due - juce::Time::getMillisecondCounterHiRes())));
+                }
+                return 100.0 * ((double) (std::clock() - cpu0) - audioCpu) / CLOCKS_PER_SEC / seconds;
+            };
+            run (0.4);
+            std::printf ("%-24s %6.1f %% of a core\n", i < 0 ? "(no effect)" : effectInfo ((EffectType) i).name, run (1.2));
+            std::fflush (stdout);
+        }
+        return 0;
+    }
+
+    std::printf ("44.1 kHz, %d samples a block; %% is of one core's real time\n\n", block);
+    juce::AudioBuffer<float> silence (2, audio.getNumSamples()); silence.clear();
+    for (auto& rig : rigs())
+    {
+        WorkshopProcessor w;
+        w.setPlayConfigDetails (2, 2, kRate, block);
+        rig.setup (w);
+        w.prepareToPlay (kRate, block);
+        line (rig.name, cost (w, audio, block, 3.0), block);
+        line (juce::String (rig.name) + ", silence", cost (w, silence, block, 6.0), block);
+    }
+    std::printf ("\neach effect by itself, as it opens\n\n");
+    for (int i = 0; i < kNumEffects; ++i)
+    {
+        auto p = createEffect ((EffectType) i);
+        p->setPlayConfigDetails (2, 2, kRate, block);
+        p->prepareToPlay (kRate, block);
+        line (effectInfo ((EffectType) i).name, cost (*p, audio, block, 3.0), block);
+        line (juce::String (effectInfo ((EffectType) i).name) + ", silence", cost (*p, silence, block, 3.0), block);
+    }
+    return 0;
+}

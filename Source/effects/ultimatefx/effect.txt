@@ -1,0 +1,5 @@
+id: ultimatefx
+class: UltimateFXProcessor
+name: UltimateFX
+order: 280
+blurb: 13 classic effects in one: digital reverbs and a plate, delays, a harmonizer, a spatial chorus and an enhancer

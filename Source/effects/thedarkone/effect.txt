@@ -1,0 +1,5 @@
+id: darkone
+class: TheDarkOneProcessor
+name: TheDarkOne
+order: 180
+blurb: Optical + discrete mastering compressor with Nickel / Iron / Steel transformers

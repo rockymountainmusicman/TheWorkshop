@@ -1,0 +1,5 @@
+id: tuner
+class: TunerFxProcessor
+name: Tuner
+order: 20
+blurb: Chromatic tuner with micro-tune reference (A = 430-444 Hz)

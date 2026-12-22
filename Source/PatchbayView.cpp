@@ -42,7 +42,7 @@ namespace
 }
 
 //==============================================================================
-PatchbayView::LaneBox::LaneBox (PatchbayView& o, int l) : owner (o), lane (l)
+WorkshopPatchbayView::LaneBox::LaneBox (WorkshopPatchbayView& o, int l) : owner (o), lane (l)
 {
     auto& ln = owner.processor.getLane (lane);
 
@@ -142,10 +142,10 @@ PatchbayView::LaneBox::LaneBox (PatchbayView& o, int l) : owner (o), lane (l)
     sync();
 }
 
-void PatchbayView::LaneBox::sync()
+void WorkshopPatchbayView::LaneBox::sync()
 {
     const auto& ln = owner.processor.getLane (lane);
-    patchBtn.setButtonText ("In: " + PatchbayView::cablesText (ln.from.load() & ((2u << lane) - 1u)).replace ("the input", "input"));
+    patchBtn.setButtonText ("In: " + WorkshopPatchbayView::cablesText (ln.from.load() & ((2u << lane) - 1u)).replace ("the input", "input"));
     post.setToggleState (ln.postFader.load(), juce::dontSendNotification);
     inputBox.setSelectedId (ln.input.load() + 1, juce::dontSendNotification);
     outBox.setSelectedId (ln.out.load() + 1, juce::dontSendNotification);
@@ -158,7 +158,7 @@ void PatchbayView::LaneBox::sync()
     repaint();
 }
 
-void PatchbayView::LaneBox::tick()
+void WorkshopPatchbayView::LaneBox::tick()
 {
     auto& ln = owner.processor.getLane (lane);
     const float db = juce::Decibels::gainToDecibels (ln.peak.exchange (0.0f), -60.0f);
@@ -169,11 +169,11 @@ void PatchbayView::LaneBox::tick()
     repaint (phaseArea);
 }
 
-juce::Point<float> PatchbayView::LaneBox::inJack() const   { return getBounds().toFloat().getRelativePoint (0.0f, 0.5f); }
-juce::Point<float> PatchbayView::LaneBox::mixJack() const  { return getBounds().toFloat().getRelativePoint (1.0f, 0.35f); }
-juce::Point<float> PatchbayView::LaneBox::thruJack() const { return getBounds().toFloat().getRelativePoint (1.0f, 0.75f); }
+juce::Point<float> WorkshopPatchbayView::LaneBox::inJack() const   { return getBounds().toFloat().getRelativePoint (0.0f, 0.5f); }
+juce::Point<float> WorkshopPatchbayView::LaneBox::mixJack() const  { return getBounds().toFloat().getRelativePoint (1.0f, 0.35f); }
+juce::Point<float> WorkshopPatchbayView::LaneBox::thruJack() const { return getBounds().toFloat().getRelativePoint (1.0f, 0.75f); }
 
-void PatchbayView::LaneBox::paint (juce::Graphics& g)
+void WorkshopPatchbayView::LaneBox::paint (juce::Graphics& g)
 {
     const auto& p = owner.plan;
     const bool plays = p.plays[lane];
@@ -251,7 +251,7 @@ void PatchbayView::LaneBox::paint (juce::Graphics& g)
     }
 }
 
-void PatchbayView::LaneBox::resized()
+void WorkshopPatchbayView::LaneBox::resized()
 {
     auto r = getLocalBounds().reduced (14, 6);
     meterArea = juce::Rectangle<int> (getWidth() - 14, 8, 7, getHeight() - 16);
@@ -280,7 +280,7 @@ void PatchbayView::LaneBox::resized()
     phaseArea = row3.withTrimmedRight (36);
 }
 
-void PatchbayView::LaneBox::itemDropped (const SourceDetails& d)
+void WorkshopPatchbayView::LaneBox::itemDropped (const SourceDetails& d)
 {
     hover = false;
     repaint();
@@ -289,7 +289,7 @@ void PatchbayView::LaneBox::itemDropped (const SourceDetails& d)
         owner.onSlotDropped (c, i, WorkshopProcessor::laneChain (lane), wsdrag::copyModifier());
 }
 
-void PatchbayView::LaneBox::showPatchMenu()
+void WorkshopPatchbayView::LaneBox::showPatchMenu()
 {
     auto& ln = owner.processor.getLane (lane);
     const unsigned from = ln.from.load();
@@ -323,7 +323,7 @@ void PatchbayView::LaneBox::showPatchMenu()
     });
 }
 
-juce::String PatchbayView::cablesText (unsigned from)
+juce::String WorkshopPatchbayView::cablesText (unsigned from)
 {
     juce::StringArray parts;
     if ((from & wslane::kFromInput) != 0) parts.add ("the input");
@@ -334,7 +334,7 @@ juce::String PatchbayView::cablesText (unsigned from)
     return parts.joinIntoString (" + ");
 }
 
-void PatchbayView::connect (int lane, int src, bool on)
+void WorkshopPatchbayView::connect (int lane, int src, bool on)
 {
     if (! juce::isPositiveAndBelow (lane, wslane::kNumLanes) || src >= lane) return;
     auto& ln = processor.getLane (lane);
@@ -344,14 +344,14 @@ void PatchbayView::connect (int lane, int src, bool on)
     refresh();
 }
 
-void PatchbayView::setToMix (int lane, bool on)
+void WorkshopPatchbayView::setToMix (int lane, bool on)
 {
     processor.getLane (lane).out = on ? wslane::outMix : wslane::outSend;
     processor.laneSettingsChanged();
     refresh();
 }
 
-int PatchbayView::hitCable (juce::Point<float> pt) const
+int WorkshopPatchbayView::hitCable (juce::Point<float> pt) const
 {
     for (int i = (int) cables.size() - 1; i >= 0; --i)
     {
@@ -362,13 +362,13 @@ int PatchbayView::hitCable (juce::Point<float> pt) const
     return -1;
 }
 
-void PatchbayView::mouseMove (const juce::MouseEvent& e)
+void WorkshopPatchbayView::mouseMove (const juce::MouseEvent& e)
 {
     const int h = hitCable (e.position);
     if (h != hoverCable) { hoverCable = h; setMouseCursor (h >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); }
 }
 
-void PatchbayView::mouseDown (const juce::MouseEvent& e)
+void WorkshopPatchbayView::mouseDown (const juce::MouseEvent& e)
 {
     const int h = hitCable (e.position);
     if (h < 0) return;
@@ -378,7 +378,7 @@ void PatchbayView::mouseDown (const juce::MouseEvent& e)
     juce::PopupMenu m;
     m.addSectionHeader (from + " > " + to);
     m.addItem (1, "Disconnect this cable");
-    juce::Component::SafePointer<PatchbayView> safe (this);
+    juce::Component::SafePointer<WorkshopPatchbayView> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (juce::Rectangle<int> (e.getScreenX(), e.getScreenY(), 1, 1)),
                      [safe, c] (int r)
                      {
@@ -389,7 +389,7 @@ void PatchbayView::mouseDown (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-PatchbayView::PatchbayView (WorkshopProcessor& p) : processor (p)
+WorkshopPatchbayView::WorkshopPatchbayView (WorkshopProcessor& p) : processor (p)
 {
     for (int i = 0; i < wslane::kNumLanes; ++i)
     {
@@ -412,16 +412,16 @@ PatchbayView::PatchbayView (WorkshopProcessor& p) : processor (p)
     startTimerHz (24);
 }
 
-PatchbayView::~PatchbayView() { stopTimer(); }
+WorkshopPatchbayView::~WorkshopPatchbayView() { stopTimer(); }
 
-void PatchbayView::refresh()
+void WorkshopPatchbayView::refresh()
 {
     plan = processor.currentPlan();
     for (auto& b : boxes) b->sync();
     repaint();
 }
 
-void PatchbayView::timerCallback()
+void WorkshopPatchbayView::timerCallback()
 {
     if (! isShowing()) return;
     for (auto& b : boxes) b->tick();
@@ -431,12 +431,12 @@ void PatchbayView::timerCallback()
     repaint();          // summaries and bypass states change from the chain list too
 }
 
-juce::Rectangle<float> PatchbayView::inputNode() const { return juce::Rectangle<float> ((float) diagram.getX(), (float) diagram.getCentreY() - 50.0f, 84.0f, 100.0f); }
-juce::Rectangle<float> PatchbayView::outNode() const   { return juce::Rectangle<float> ((float) diagram.getRight() - 70.0f, (float) diagram.getCentreY() - 40.0f, 70.0f, 80.0f); }
-juce::Rectangle<float> PatchbayView::busNode() const   { return outNode().withWidth (100.0f).withHeight (120.0f).withCentre ({ outNode().getX() - 90.0f, (float) diagram.getCentreY() }); }
-juce::Rectangle<float> PatchbayView::mixNode() const   { return juce::Rectangle<float> (busNode().getX() - 96.0f, (float) diagram.getCentreY() - 60.0f, 64.0f, 120.0f); }
+juce::Rectangle<float> WorkshopPatchbayView::inputNode() const { return juce::Rectangle<float> ((float) diagram.getX(), (float) diagram.getCentreY() - 50.0f, 84.0f, 100.0f); }
+juce::Rectangle<float> WorkshopPatchbayView::outNode() const   { return juce::Rectangle<float> ((float) diagram.getRight() - 70.0f, (float) diagram.getCentreY() - 40.0f, 70.0f, 80.0f); }
+juce::Rectangle<float> WorkshopPatchbayView::busNode() const   { return outNode().withWidth (100.0f).withHeight (120.0f).withCentre ({ outNode().getX() - 90.0f, (float) diagram.getCentreY() }); }
+juce::Rectangle<float> WorkshopPatchbayView::mixNode() const   { return juce::Rectangle<float> (busNode().getX() - 96.0f, (float) diagram.getCentreY() - 60.0f, 64.0f, 120.0f); }
 
-void PatchbayView::resized()
+void WorkshopPatchbayView::resized()
 {
     auto r = getLocalBounds();
     auto top = r.removeFromTop (topBar);
@@ -455,7 +455,7 @@ void PatchbayView::resized()
         boxes[(size_t) i]->setBounds ((int) boxX, diagram.getY() + i * (rowH + gap), (int) (boxR - boxX), rowH);
 }
 
-void PatchbayView::paint (juce::Graphics& g)
+void WorkshopPatchbayView::paint (juce::Graphics& g)
 {
     g.setColour (juce::Colour (0xff0f1114));
     g.fillRoundedRectangle (diagram.toFloat(), 10.0f);
@@ -532,7 +532,7 @@ void PatchbayView::paint (juce::Graphics& g)
     cable (g, busNode().getRelativePoint (1.0f, 0.5f), outNode().getRelativePoint (0.0f, 0.5f), accent, true);
 }
 
-void PatchbayView::showConfigMenu()
+void WorkshopPatchbayView::showConfigMenu()
 {
     juce::PopupMenu m;
     m.addSectionHeader ("Routings");
@@ -551,7 +551,7 @@ void PatchbayView::showConfigMenu()
     m.addItem (1000, "Save this routing...");
     m.addItem (1001, "Open the routings folder");
 
-    juce::Component::SafePointer<PatchbayView> safe (this);
+    juce::Component::SafePointer<WorkshopPatchbayView> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&configBtn),
                      [safe, saved] (int r)
                      {

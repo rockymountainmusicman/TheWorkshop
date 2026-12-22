@@ -1,0 +1,5 @@
+id: king
+class: TheKingProcessor
+name: The King
+order: 30
+blurb: Dual-channel op-amp overdrive

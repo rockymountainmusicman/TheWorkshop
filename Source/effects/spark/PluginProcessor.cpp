@@ -63,7 +63,13 @@ void SparkProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     // No oversampling: the saturator is alias-suppressed with ADAA (Adaa.h), so there is no latency either.
     setLatencySamples (0);
-    for (int ch = 0; ch < kMaxChannels; ++ch) { sat[ch].reset(); dryMatch[ch].reset(); }
+    satBias = *pChar * 0.01 * 0.9;
+    for (int ch = 0; ch < kMaxChannels; ++ch)
+    {
+        sat[ch].curve.set (satBias);
+        sat[ch].prepare (sr, kSplitHz, 1.0 + std::abs (sat[ch].curve.tb));
+        dryMatch[ch].reset();
+    }
 
     dryBuf.setSize (kMaxChannels, maxBlock);
     wetBuf.setSize (kMaxChannels, maxBlock);
@@ -133,12 +139,22 @@ void SparkProcessor::processChunk (juce::dsp::AudioBlock<float> block)
     for (int i = 0; i < n; ++i)
     {
         const float b = biasSm.getNextValue();          // 0 = symmetric (odd harmonics), up = asymmetric (even harmonics)
-        const float tb = std::tanh (b);
-        const float norm = 1.0f / (1.0f - tb * tb);     // keeps small-signal gain at 1
+        if (std::abs (b - satBias) > 1.0e-3 && (i & 31) == 0)   // the curve follows the knob every 32 samples
+        {
+            satBias = b;
+            for (int ch = 0; ch < kMaxChannels; ++ch)
+            {
+                sat[ch].curve.set (b);
+                sat[ch].curveChanged();
+                sat[ch].setCeiling (1.0 + std::abs (sat[ch].curve.tb));
+            }
+        }
+        const double tb = sat[0].curve.tb;
+        const float norm = (float) (1.0 / (1.0 - tb * tb));   // keeps small-signal gain at 1
         for (int ch = 0; ch < nch; ++ch)
         {
             auto* d = wet.getChannelPointer ((size_t) ch);
-            d[i] = (float) ((sat[ch].process ((double) d[i] + b) - tb) * norm);
+            d[i] = (float) (sat[ch].process ((double) d[i]) * norm);
         }
     }
 

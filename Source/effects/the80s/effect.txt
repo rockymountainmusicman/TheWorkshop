@@ -1,0 +1,5 @@
+id: the80s
+class: The80sProcessor
+name: The80s
+order: 170
+blurb: 1986-style multi-effect: 30 programs of reverb, delay, modulation, pitch, freeze and more

@@ -1,0 +1,5 @@
+id: dynamo
+class: TheDynamoProcessor
+name: TheDynamo
+order: 260
+blurb: 23 dynamics in one: tube, optical, FET, diode-bridge and VCA compressors, limiters, a gate and a transient shaper

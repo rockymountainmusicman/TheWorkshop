@@ -21,12 +21,12 @@ namespace wsdrag
 // TheVirtualPatchbay: the whole signal path as a patchbay. The input on the left, the four lanes with their cables (from the
 // input or from another lane), the mix, the stereo bus and the output. Each lane has its source, input side, out, level, pan,
 // mute, solo and polarity right on its box, and effects can be dropped onto a lane from the chain list.
-class PatchbayView : public juce::Component,
+class WorkshopPatchbayView : public juce::Component,
                      private juce::Timer
 {
 public:
-    explicit PatchbayView (WorkshopProcessor&);
-    ~PatchbayView() override;
+    explicit WorkshopPatchbayView (WorkshopProcessor&);
+    ~WorkshopPatchbayView() override;
 
     void refresh();                                       // after the routing or the chains changed
     void paint (juce::Graphics&) override;
@@ -43,7 +43,7 @@ private:
     class LaneBox : public juce::Component, public juce::DragAndDropTarget
     {
     public:
-        LaneBox (PatchbayView&, int lane);
+        LaneBox (WorkshopPatchbayView&, int lane);
         void paint (juce::Graphics&) override;
         void resized() override;
         void sync();
@@ -59,7 +59,7 @@ private:
         juce::Point<float> thruJack() const;     // to other lanes (right edge, lower)
 
     private:
-        PatchbayView& owner;
+        WorkshopPatchbayView& owner;
         const int lane;
         bool hover = false;
         void showPatchMenu();
@@ -72,7 +72,7 @@ private:
         bool corrValid = false;
         juce::Rectangle<int> meterArea, phaseArea;
         juce::TextButton mute { "M" }, solo { "S" }, invert { juce::CharPointer_UTF8 ("\xc3\x98") }, edit { "Edit" };
-        friend class PatchbayView;
+        friend class WorkshopPatchbayView;
     };
 
     void timerCallback() override;

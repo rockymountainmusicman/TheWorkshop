@@ -78,7 +78,7 @@ namespace cmdr
         void prepare (double sampleRate)
         {
             fs = sampleRate;
-            for (int c = 0; c < 2; ++c) { env[c] = -120.0; gr[c] = 0.0; sc[c].reset(); dc[c].reset(); colourShaper[c].reset(); }
+            for (int c = 0; c < 2; ++c) { env[c] = -120.0; gr[c] = 0.0; sc[c].reset(); dc[c].reset(); colourShaper[c].prepare (fs, kColourSplitHz); }
             update (p);
         }
 
@@ -112,8 +112,10 @@ namespace cmdr
                 gr[c] = target;
                 const double g = dbToGain (gr[c]);
                 double s = x[c] * g;
-                // the colour's distortion part, alias-suppressed without oversampling (ADAA, see Adaa.h); it runs every
-                // sample so its history stays continuous when the colour fades in and out
+                // the colour's distortion part, alias-suppressed without oversampling (see Adaa.h): ADAA on the band below
+                // 8 kHz, whose new harmonics can be heard; above it every new harmonic would land past 20 kHz and fold
+                // back as aliasing, so that band only gets the colour's gain. It runs every sample so its history stays
+                // continuous when the colour fades in and out
                 const double colour = colourShaper[c].process (s);
 
                 // FET colour: second and third harmonics that grow with the gain reduction
@@ -138,6 +140,7 @@ namespace cmdr
         double fs = 48000.0, aAtt = 0.0, aRel = 0.0, aRelFast = 0.0, inG = 1.0, outG = 1.0;
         double env[2] { -120.0, -120.0 }, gr[2] {}, lastGr = 0.0;
         OnePoleHp sc[2], dc[2];
-        ufx::adaa::Shaper<ufx::adaa::PolyColour> colourShaper[2];
+        static constexpr double kColourSplitHz = 8000.0;
+        ufx::adaa::SplitShaper<ufx::adaa::PolyColour> colourShaper[2];
     };
 }

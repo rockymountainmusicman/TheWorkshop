@@ -1,0 +1,5 @@
+id: commander
+class: TheCommanderProcessor
+name: TheCommander
+order: 200
+blurb: FET compander: fast FET compressor (2:1 to ALL) and downward expander, alone or together

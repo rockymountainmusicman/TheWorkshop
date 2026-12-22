@@ -688,15 +688,19 @@ private:
         std::array<float, 80> now {};        // smoothed values
         Bank bank, old;
         double fade = 1, wet = 1, wetFrom = 1, drive = 0, driveFrom = 0, trim = 1, trimFrom = 1;   // fade: old bank to new
-        std::array<ufx::adaa::Shaper<ufx::adaa::PolyColour>, 2> even;
-        std::array<ufx::adaa::Shaper<ufx::adaa::TanhResidual>, 2> odd;
+        // the colour's distortion parts, alias-suppressed without oversampling: ADAA on the band below kColourSplitHz,
+        // whose new harmonics can be heard; above it every new harmonic would land past 20 kHz and fold back as
+        // aliasing, so that band only gets the colour's gain (ufx::adaa::SplitShaper)
+        static constexpr double kColourSplitHz = 8000.0;
+        std::array<ufx::adaa::SplitShaper<ufx::adaa::PolyColour>, 2> even;
+        std::array<ufx::adaa::SplitShaper<ufx::adaa::TanhResidual>, 2> odd;
         std::array<double, 2> low { 0, 0 }, dc { 0, 0 };
 
         void init (int u)
         {
             id = u; first = table().first[(size_t) u]; n = table().count (u);
-            for (auto& e : even) { e.curve.a = 0.25; e.curve.b = 0.08; e.curve.lim = 1.5; e.reset(); }
-            for (auto& x : odd) { x.curve.d = colourOf (u) == Colour::iron ? 2.2 : 1.4; x.reset(); }
+            for (auto& e : even) { e.curve.a = 0.25; e.curve.b = 0.08; e.curve.lim = 1.5; e.curveChanged(); e.reset(); }
+            for (auto& x : odd) { x.curve.d = colourOf (u) == Colour::iron ? 2.2 : 1.4; x.curveChanged(); x.reset(); }
         }
         double builtAt = 0;
         void build (double rate)
@@ -723,8 +727,8 @@ private:
             build (e.sr);
             wet = wetFrom = now[cIn] > 0.5f ? 1 : 0; drive = driveFrom = driveOf (id, now.data()); trim = trimFrom = dbToGain (now[cTrim]);
             low = {}; dc = {};
-            for (auto& x : even) x.reset();
-            for (auto& x : odd) x.reset();
+            for (auto& x : even) x.prepare (e.sr, kColourSplitHz);
+            for (auto& x : odd) x.prepare (e.sr, kColourSplitHz);
         }
         // moves the smoothed values one block on
         void tick (const Processor& e)

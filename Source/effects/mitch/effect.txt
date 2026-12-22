@@ -1,0 +1,5 @@
+id: mitch
+class: TheMitchProcessor
+name: TheMitch
+order: 150
+blurb: Micro pitch-shift doubler

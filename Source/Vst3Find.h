@@ -4,7 +4,7 @@
 // A plugin's unique id is the same on Windows, macOS and Linux, so the right one is recognised wherever it is installed.
 #include <juce_audio_processors/juce_audio_processors.h>
 
-namespace vst3find
+namespace wsvst3find
 {
     inline bool isThere (const juce::PluginDescription& d)
     {

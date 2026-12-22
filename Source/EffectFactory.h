@@ -1,11 +1,12 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "EffectCount.h"      // kNumEffects, written by cmake/WorkshopChain.cmake
 
-// The twenty-eight built-in effects. Each one is a complete plugin processor (with its own editor) compiled into this program,
-// so they run in-process without any plugin hosting.
-enum class EffectType { Nam, Tuner, King, OctaveFuzz, Horseman, Uf76, Steward, Sculptor, PoolDeck, TremGem, MagVibe, Spark,
-                        Bulbs, Wyde, Mitch, G7, The80s, DarkOne, Pacer, Commander, Oxyde, Ufeq, SpaceWheel, GateKeeper, Quiet, Dynamo, Raq, UltimateFx };   // new effects go at the end
+// The built-in effects. Each one is a complete plugin processor (with its own editor) compiled into this program, so they run
+// in-process without any plugin hosting. They are found when the build is configured: every folder in Source/effects with an
+// effect.txt is one, see cmake/WorkshopChain.cmake.
+enum class EffectType : int {};       // 0 .. kNumEffects - 1, in menu order; saved rigs store the id, not this number
 
 struct EffectInfo
 {
@@ -13,8 +14,6 @@ struct EffectInfo
     const char* name;
     const char* blurb;
 };
-
-constexpr int kNumEffects = 28;
 
 const EffectInfo& effectInfo (EffectType);
 bool effectFromId (const juce::String& id, EffectType& out);

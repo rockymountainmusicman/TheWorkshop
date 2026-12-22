@@ -1,0 +1,5 @@
+id: preamble
+class: PreambleProcessor
+name: PreAmble
+order: 290
+blurb: Eleven microphone preamps in one: tube, transformer and solid-state, clean to pushed

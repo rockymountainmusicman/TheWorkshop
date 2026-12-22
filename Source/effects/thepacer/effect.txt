@@ -1,0 +1,5 @@
+id: pacer
+class: ThePacerProcessor
+name: ThePacer
+order: 190
+blurb: Seven panning machines: rotation table, space desk, quad joystick, pedal, opto, VCA, triggered

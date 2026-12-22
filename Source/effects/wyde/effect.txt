@@ -1,0 +1,5 @@
+id: wyde
+class: TheWydeProcessor
+name: TheWyde
+order: 140
+blurb: Mid/side stereo widener that stays mono safe

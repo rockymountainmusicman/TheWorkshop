@@ -52,7 +52,21 @@ private:
     static constexpr int kMaxChannels = 2;
 
     juce::dsp::LinkwitzRileyFilter<float> hpIn, hpOut;
-    ufx::adaa::Shaper<ufx::adaa::Tanh> sat[kMaxChannels];    // the saturator (second-order ADAA, see Adaa.h)
+    // tanh (x + b) - tanh (b): the saturator with the character's bias, its resting point at zero
+    struct BiasedTanh
+    {
+        double b = 0.0, tb = 0.0;
+        void set (double bias) { b = bias; tb = std::tanh (bias); }
+        double f  (double x) const { return std::tanh (x + b) - tb; }
+        double F1 (double x) const { return ufx::adaa::logCosh (x + b) - tb * x; }
+        double F2 (double x) const { return ufx::adaa::logCoshIntegral (x + b) - 0.5 * tb * x * x; }
+    };
+    // The saturator, alias-suppressed without oversampling (see Adaa.h): ADAA on the band below kSplitHz, whose new
+    // harmonics are the ones that can be heard; above it, where every new harmonic would land past 20 kHz and fold
+    // back as aliasing, the band is only squashed as the saturator would squash it.
+    static constexpr double kSplitHz = 8000.0;
+    ufx::adaa::SplitShaper<BiasedTanh> sat[kMaxChannels];
+    double satBias = -1.0;                                    // the bias the saturator curves were built for
     ufx::adaa::LinearMatch dryMatch[kMaxChannels];           // the dry side through the saturator's linear response
 
     juce::AudioBuffer<float> dryBuf, wetBuf;

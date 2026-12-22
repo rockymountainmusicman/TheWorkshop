@@ -5,6 +5,7 @@
 #include "dsp/InputGate.h"
 #include "dsp/SlotRouting.h"
 #include "dsp/LaneMix.h"
+#include "dsp/SlotSleep.h"
 #include "dsp/Patchbay.h"
 #include <array>
 
@@ -59,9 +60,15 @@ public:
     struct Slot
     {
         bool isVst3 = false;
-        EffectType type = EffectType::King;     // built-in effects
+        EffectType type {};                       // built-in effects
         juce::PluginDescription desc;           // hosted plugins
         bool mono = false;                      // hosted plugin that only supports one channel
+        struct Poke : juce::AudioProcessorListener              // a control moved: a resting effect has to run again
+        {
+            std::atomic<bool> hit { false };
+            void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override { hit.store (true); }
+            void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override { hit.store (true); }
+        } poke;                                                 // before proc, so it outlives it
         std::unique_ptr<juce::AudioProcessor> proc;
         std::atomic<bool> bypass { false };
 
@@ -76,6 +83,7 @@ public:
         wsroute::SlotAlign align;                 // time align and polarity
         wsroute::Gains lastGains;
         int lastSide = -1;
+        wssleep::Sleeper sleeper;                 // see dsp/SlotSleep.h
 
         juce::String name() const { return isVst3 ? desc.name : juce::String (effectInfo (type).name); }
     };
@@ -172,6 +180,9 @@ private:
     bool runChains (juce::AudioBuffer<float>&);   // false when the chains were skipped this block (being edited, or not prepared)
     void processSlot (Slot&, juce::AudioBuffer<float>&);
     void processSlotRouting (Slot&, juce::AudioBuffer<float>&);
+    void runEffect (Slot&, juce::AudioBuffer<float>&);
+    bool isWire();                                // nothing loaded and every control at rest: the output is the input
+    bool wasWire = false;                         // audio thread: the delay lines were not fed, so clear them before using them
 
     // plugin scan / load bookkeeping
     juce::File pluginDataFolder() const;

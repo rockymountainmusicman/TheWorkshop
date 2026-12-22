@@ -1,0 +1,5 @@
+id: spark
+class: SparkProcessor
+name: Spark Exciter
+order: 120
+blurb: Harmonic exciter

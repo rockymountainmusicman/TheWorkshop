@@ -247,7 +247,7 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
                          "and save your own routings.");
     patchBtn.onClick = [this] { setPatchbayShown (! patchbayShown); };
     content.addAndMakeVisible (patchBtn);
-    patchbay = std::make_unique<PatchbayView> (processor);
+    patchbay = std::make_unique<WorkshopPatchbayView> (processor);
     patchbay->onEditChain = [this] (int c) { setPatchbayShown (false); selectChain (c); };
     patchbay->onSlotDropped = [this] (int fromChain, int from, int toChain, bool copy) { moveOrCopy (fromChain, from, toChain, -1, copy); };
     content.addChildComponent (*patchbay);
@@ -531,7 +531,7 @@ void WorkshopEditor::updateTabs()
         if (lane >= 0)
         {
             const auto& ln = processor.getLane (lane);
-            tip << ": " << PatchbayView::cablesText (plan.from[lane])
+            tip << ": " << WorkshopPatchbayView::cablesText (plan.from[lane])
                 << ", " << wslane::inputName (ln.input.load()) << ", " << (plan.heard[lane] ? "heard" : plan.plays[lane] ? "feeds other lanes" : "empty");
         }
         else tip << ": runs on the mix of the lanes";

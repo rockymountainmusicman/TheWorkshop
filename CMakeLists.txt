@@ -14,24 +14,7 @@ FetchContent_Declare(
     GIT_SHALLOW ON)
 FetchContent_MakeAvailable(JUCE)
 
-# NeuralAmpModelerCore (needs its Eigen submodule; GIT_SUBMODULES_RECURSE pulls it). Same setup as NamChain.
-FetchContent_Declare(NeuralAmpModelerCore
-    GIT_REPOSITORY https://github.com/sdatkinson/NeuralAmpModelerCore.git
-    GIT_TAG main
-    GIT_SUBMODULES_RECURSE TRUE)
-FetchContent_GetProperties(NeuralAmpModelerCore)
-if(NOT neuralampmodelercore_POPULATED)
-    FetchContent_Populate(NeuralAmpModelerCore)
-endif()
-
-file(GLOB_RECURSE NAM_CORE_SRC ${neuralampmodelercore_SOURCE_DIR}/NAM/*.cpp)
-add_library(nam_core OBJECT ${NAM_CORE_SRC})
-target_include_directories(nam_core PUBLIC
-    ${neuralampmodelercore_SOURCE_DIR}
-    ${neuralampmodelercore_SOURCE_DIR}/Dependencies/eigen
-    ${neuralampmodelercore_SOURCE_DIR}/Dependencies/nlohmann)
-target_compile_definitions(nam_core PUBLIC NAM_SAMPLE_FLOAT)
-set_target_properties(nam_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+include(cmake/WorkshopChain.cmake)   # the chain and its effects; new effects are found by themselves
 
 # Optional app icon: a square PNG named icon.png next to this file is used for the standalone app.
 set(WS_ICON_ARGS "")
@@ -63,105 +46,8 @@ if(APP_ICON_FILE)
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/icons/icon${APP_ICON_EXT}" "${APP_ICON_FILE}" COPYONLY)
 endif()
 
-target_sources(TheWorkshop PRIVATE
-    Source/PluginProcessor.cpp
-    Source/PluginProcessor.h
-    Source/PluginEditor.cpp
-    Source/PluginEditor.h
-    Source/PluginWindow.cpp
-    Source/PluginWindow.h
-    Source/EffectFactory.cpp
-    Source/EffectFactory.h
-    Source/WindowTweaks.cpp
-    Source/WindowTweaks.h
-    Source/AssetUser.h
-    Source/Vst3Picker.h
-    Source/dsp/InputGate.h
-    Source/dsp/SlotRouting.h
-    Source/dsp/LaneMix.h
-    Source/dsp/Patchbay.h
-    Source/PatchbayView.cpp
-    Source/PatchbayView.h
-    Source/pack/PackFormat.h
-    Source/PackDialog.h
-    Source/effects/nam/PluginProcessor.cpp
-    Source/effects/nam/PluginEditor.cpp
-    Source/effects/tuner/PluginProcessor.cpp
-    Source/effects/tuner/PluginEditor.cpp
-    Source/effects/tuner/dsp/TunerDsp.h
-    Source/effects/king/PluginProcessor.cpp
-    Source/effects/king/PluginEditor.cpp
-    Source/effects/octavefuzz/PluginProcessor.cpp
-    Source/effects/octavefuzz/PluginEditor.cpp
-    Source/effects/horseman/PluginProcessor.cpp
-    Source/effects/horseman/PluginEditor.cpp
-    Source/effects/uf76/PluginProcessor.cpp
-    Source/effects/uf76/PluginEditor.cpp
-    Source/effects/steward/PluginProcessor.cpp
-    Source/effects/steward/PluginEditor.cpp
-    Source/effects/sculptor/PluginProcessor.cpp
-    Source/effects/sculptor/PluginEditor.cpp
-    Source/effects/pooldeck/PluginProcessor.cpp
-    Source/effects/pooldeck/PluginEditor.cpp
-    Source/effects/pooldeck/dsp/PoolDeckDsp.h
-    Source/effects/tremgem/PluginProcessor.cpp
-    Source/effects/tremgem/PluginEditor.cpp
-    Source/effects/magvibe/PluginProcessor.cpp
-    Source/effects/magvibe/PluginEditor.cpp
-    Source/effects/spark/PluginProcessor.cpp
-    Source/effects/spark/PluginEditor.cpp
-    Source/effects/bulbs/PluginProcessor.cpp
-    Source/effects/bulbs/PluginEditor.cpp
-    Source/effects/bulbs/dsp/BulbsDsp.h
-    Source/effects/wyde/PluginProcessor.cpp
-    Source/effects/wyde/PluginEditor.cpp
-    Source/effects/wyde/dsp/WydeDsp.h
-    Source/effects/mitch/PluginProcessor.cpp
-    Source/effects/mitch/PluginEditor.cpp
-    Source/effects/mitch/dsp/MitchDsp.h
-    Source/effects/g7/PluginProcessor.cpp
-    Source/effects/g7/PluginEditor.cpp
-    Source/effects/g7/dsp/G7Dsp.h
-    Source/effects/the80s/PluginProcessor.cpp
-    Source/effects/the80s/PluginEditor.cpp
-    Source/effects/the80s/dsp/E80Programs.h
-    Source/effects/the80s/dsp/E80Dsp.h
-    Source/effects/the80s/dsp/E80Vintage.h
-    Source/effects/thedarkone/PluginProcessor.cpp
-    Source/effects/thedarkone/PluginEditor.cpp
-    Source/effects/thedarkone/dsp/DarkDsp.h
-    Source/effects/thepacer/PluginProcessor.cpp
-    Source/effects/thepacer/PluginEditor.cpp
-    Source/effects/thepacer/dsp/PacerDsp.h
-    Source/effects/commander/PluginProcessor.cpp
-    Source/effects/commander/PluginEditor.cpp
-    Source/effects/commander/dsp/CommanderDsp.h
-    Source/effects/oxyde/PluginProcessor.cpp
-    Source/effects/oxyde/PluginEditor.cpp
-    Source/effects/oxyde/dsp/OxydeDsp.h
-    Source/effects/ufeq/PluginProcessor.cpp
-    Source/effects/ufeq/PluginEditor.cpp
-    Source/effects/ufeq/dsp/UfeqDsp.h
-    Source/effects/spacewheel/PluginProcessor.cpp
-    Source/effects/spacewheel/PluginEditor.cpp
-    Source/effects/spacewheel/dsp/WheelDsp.h
-    Source/effects/gatekeeper/PluginProcessor.cpp
-    Source/effects/gatekeeper/PluginEditor.cpp
-    Source/effects/gatekeeper/dsp/GateDsp.h
-    Source/effects/quiet/PluginProcessor.cpp
-    Source/effects/quiet/PluginEditor.cpp
-    Source/effects/quiet/dsp/QuietDsp.h
-    Source/effects/dynamo/PluginProcessor.cpp
-    Source/effects/dynamo/DynamoFace.h
-    Source/effects/dynamo/dsp/DynamoEngine.h
-    Source/effects/raq/PluginProcessor.cpp
-    Source/effects/raq/RaqFace.h
-    Source/effects/raq/RaqFonts.h
-    Source/effects/raq/dsp/RaqEngine.h
-    Source/effects/raq/dsp/Adaa.h
-    Source/effects/ultimatefx/PluginProcessor.cpp
-    Source/effects/ultimatefx/UltimateFace.h
-    Source/effects/ultimatefx/dsp/UltimateEngine.h)
+target_sources(TheWorkshop PRIVATE Source/PluginEntry.cpp)
+workshop_add_chain(TheWorkshop)
 
 target_compile_definitions(TheWorkshop PUBLIC
     JUCE_WEB_BROWSER=0
@@ -170,10 +56,6 @@ target_compile_definitions(TheWorkshop PUBLIC
     JUCE_PLUGINHOST_VST3=1)        # lets the chain host third-party VST3 plugins
 
 target_link_libraries(TheWorkshop
-    PRIVATE
-        nam_core
-        juce::juce_audio_utils
-        juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
@@ -282,6 +164,10 @@ add_executable(WorkshopLaneTest tests/LaneTest.cpp)
 target_include_directories(WorkshopLaneTest PRIVATE Source)
 add_test(NAME WorkshopLaneTest COMMAND WorkshopLaneTest)
 
+add_executable(WorkshopSlotSleepTest tests/SlotSleepTest.cpp)
+target_include_directories(WorkshopSlotSleepTest PRIVATE Source)
+add_test(NAME WorkshopSlotSleepTest COMMAND WorkshopSlotSleepTest)
+
 # anti-aliasing (ADAA) helper: antiderivatives, alias level, flat response
 add_executable(WorkshopAdaaTest tests/AdaaTest.cpp)
 add_test(NAME WorkshopAdaaTest COMMAND WorkshopAdaaTest)
@@ -293,6 +179,30 @@ foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer Commander Oxyde Ufeq S
     target_include_directories(Workshop${fx}DspTest PRIVATE Source/effects/${fxdir}/dsp)
     add_test(NAME Workshop${fx}DspTest COMMAND Workshop${fx}DspTest)
 endforeach()
+
+# tests that came along with bundled effects (Source/effects/<id>/tests), JUCE-free
+foreach(dir IN LISTS WORKSHOP_EFFECT_DIRS)
+    get_filename_component(fx "${dir}" NAME)
+    file(GLOB fxtests CONFIGURE_DEPENDS "${dir}/tests/*.cpp")
+    foreach(src IN LISTS fxtests)
+        get_filename_component(name "${src}" NAME_WE)
+        set(name "Workshop_${fx}_${name}")
+        add_executable(${name} "${src}")
+        target_include_directories(${name} PRIVATE "${dir}")
+        add_test(NAME ${name} COMMAND ${name})
+    endforeach()
+endforeach()
+
+# What the chain costs and whether it still sounds the same (see the top of the file). Not built unless asked for:
+#   cmake --build build --target WorkshopChainBench
+juce_add_console_app(WorkshopChainBench PRODUCT_NAME "WorkshopChainBench")
+set_target_properties(WorkshopChainBench PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(WorkshopChainBench PRIVATE tests/ChainBench.cpp)
+workshop_add_chain(WorkshopChainBench)
+target_include_directories(WorkshopChainBench PRIVATE Source)
+target_compile_definitions(WorkshopChainBench PRIVATE
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(WorkshopChainBench PRIVATE juce::juce_recommended_config_flags)
 
 # Opens real windows and checks that a hosted plugin's window stays in front of The Workshop (Windows only).
 if(WIN32)

@@ -121,8 +121,10 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
                 s->hold.prepare();
                 s->align.prepare();
                 s->lastSide = -1;
+                s->sleeper.prepared();
             }
     }
+    wasWire = false;
     updateLatency();
 }
 
@@ -166,21 +168,23 @@ void WorkshopProcessor::updateLatency()
     setLatencySamples (total);
 }
 
-namespace
+void WorkshopProcessor::runEffect (Slot& s, juce::AudioBuffer<float>& b)
 {
-    void runEffect (WorkshopProcessor::Slot& s, juce::AudioBuffer<float>& b, juce::MidiBuffer& midi)
+    const int n = b.getNumSamples();
+    auto silent = [&b, n] { return wssleep::silent (b.getReadPointer (0), n) && wssleep::silent (b.getReadPointer (1), n); };
+    if (! s.isVst3 && s.sleeper.skip (silent(), s.poke.hit.exchange (false), sr)) { b.clear(); return; }
+
+    emptyMidi.clear();
+    if (s.mono)                               // hosted plugin that only runs on one channel
     {
-        midi.clear();
-        if (s.mono)                               // hosted plugin that only runs on one channel
-        {
-            float* p[1] = { b.getWritePointer (0) };
-            juce::AudioBuffer<float> one (p, 1, b.getNumSamples());
-            s.proc->processBlock (one, midi);
-            b.copyFrom (1, 0, b, 0, 0, b.getNumSamples());
-        }
-        else
-            s.proc->processBlock (b, midi);
+        float* p[1] = { b.getWritePointer (0) };
+        juce::AudioBuffer<float> one (p, 1, n);
+        s.proc->processBlock (one, emptyMidi);
+        b.copyFrom (1, 0, b, 0, 0, n);
     }
+    else
+        s.proc->processBlock (b, emptyMidi);
+    if (! s.isVst3) s.sleeper.ran (silent(), n);
 }
 
 void WorkshopProcessor::processSlot (Slot& s, juce::AudioBuffer<float>& b)
@@ -212,7 +216,7 @@ void WorkshopProcessor::processSlotRouting (Slot& s, juce::AudioBuffer<float>& b
 
     if (side == wsroute::stereo)
     {
-        runEffect (s, b, emptyMidi);
+        runEffect (s, b);
         const auto g = wsroute::balanceGains (s.pan.load());
         if (g.l != 1.0f || g.r != 1.0f || s.lastGains.l != 1.0f || s.lastGains.r != 1.0f)   // centred: audio untouched
             wsroute::applyRamp (L, R, n, s.lastGains, g);
@@ -220,7 +224,7 @@ void WorkshopProcessor::processSlotRouting (Slot& s, juce::AudioBuffer<float>& b
         return;
     }
 
-    if (scratch.getNumSamples() < n || scratch.getNumChannels() < 2) { runEffect (s, b, emptyMidi); return; }   // not prepared
+    if (scratch.getNumSamples() < n || scratch.getNumChannels() < 2) { runEffect (s, b); return; }   // not prepared
 
     // the slot's input: one side on both of its channels, or the mono sum
     float* a = scratch.getWritePointer (0);
@@ -233,7 +237,7 @@ void WorkshopProcessor::processSlotRouting (Slot& s, juce::AudioBuffer<float>& b
     }
     float* sp[2] = { a, c };
     juce::AudioBuffer<float> sb (sp, 2, n);
-    runEffect (s, sb, emptyMidi);
+    runEffect (s, sb);
     for (int i = 0; i < n; ++i) a[i] = 0.5f * (a[i] + c[i]);   // its output, as one channel
 
     const int latency = s.proc->getLatencySamples();
@@ -338,6 +342,22 @@ void WorkshopProcessor::delayDry (float* const* in, int n, int delaySamples)
     dryWrite = (dryWrite + n) & mask;
 }
 
+bool WorkshopProcessor::isWire()
+{
+    if (masterSm.isSmoothing() || masterSm.getTargetValue() != 1.0f || mixSm.isSmoothing() || mixSm.getTargetValue() < 1.0f) return false;
+    const juce::ScopedTryLock tl (lock);
+    if (! tl.isLocked()) return false;
+    for (auto& chain : slots) if (! chain.empty()) return false;
+    for (int i = 0; i < wslane::kNumLanes; ++i)
+        if (lanes[(size_t) i].out.load() == wslane::outMix) return false;
+    // with nothing loaded only lane A plays, straight from the input: is it untouched?
+    const auto& a = lanes[0];
+    const auto last = laneMemory[0].last;                           // its gain has got there too
+    return a.input.load() == wslane::both && (a.from.load() & wslane::kFromInput) != 0 && a.levelDb.load() == 0.0f && a.pan.load() == 0.0f
+        && ! a.mute.load() && ! a.invert.load() && a.alignMs.load() == 0.0f && a.out.load() == wslane::outAuto
+        && (laneMemory[0].fresh || (last.l == 1.0f && last.r == 1.0f));
+}
+
 void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -374,6 +394,28 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     mixSm.setTargetValue (apvts.getRawParameterValue ("mix")->load() * 0.01f);
     const bool dryReady = dryRing.getNumSamples() > 0 && dryBlock.getNumSamples() >= juce::jmin (block, total);
     const int latency = getLatencySamples();
+
+    // An empty Workshop is a wire. Modular DAW has one on every channel, so it must cost next to nothing.
+    if (! bypassAll && isWire())
+    {
+        wasWire = true;
+        const auto l = buffer.findMinMax (0, 0, total), r = buffer.findMinMax (1, 0, total);
+        const float pl = juce::jmax (-l.getStart(), l.getEnd()), pr = juce::jmax (-r.getStart(), r.getEnd());
+        peakL.store (juce::jmax (pl, peakL.load()));
+        peakR.store (juce::jmax (pr, peakR.load()));
+        lanes[0].peak.store (juce::jmax (lanes[0].peak.load(), pl, pr));
+        return;
+    }
+    if (wasWire)                                  // the lines below were not fed meanwhile
+    {
+        wasWire = false;
+        dryRing.clear();
+        auto& m = laneMemory[0];
+        m.alignL.reset(); m.alignR.reset();
+        m.last = m.lastSend = { 1.0f, 1.0f };     // so a level that moves now ramps from where it was
+        m.fresh = false;
+        busAlignL.reset(); busAlignR.reset();
+    }
 
     // Effects are prepared for blocks up to 'block' samples: hand them nothing larger.
     float* ptr[2] = { buffer.getWritePointer (0), buffer.getWritePointer (1) };
@@ -515,6 +557,7 @@ std::unique_ptr<WorkshopProcessor::Slot> WorkshopProcessor::makeSlot (EffectType
         if (mb.fromBase64Encoding (*base64State) && mb.getSize() > 0)
             s->proc->setStateInformation (mb.getData(), (int) mb.getSize());
     }
+    s->proc->addListener (&s->poke);
     s->bypass = bypassed;
     s->hold.prepare();
     s->align.prepare();
@@ -1033,7 +1076,7 @@ void WorkshopProcessor::handleAsyncUpdate()
             // the plugin's file may have moved, or the rig may come from another computer (Windows, Mac or Linux): find it here
             juce::VST3PluginFormat vst3;
             loadingMarker().replaceWithText (d.fileOrIdentifier);
-            d = vst3find::resolve (d, knownPlugins.getTypes(), vst3, [&]
+            d = wsvst3find::resolve (d, knownPlugins.getTypes(), vst3, [&]
             {
                 auto files = vst3.searchPathsForPlugins (vst3.getDefaultLocationsToSearch(), true, false);
                 for (auto& dropped : blacklist) files.removeString (dropped);
@@ -1241,4 +1284,3 @@ juce::String WorkshopProcessor::chainSummary (int chain) const
 
 juce::AudioProcessorEditor* WorkshopProcessor::createEditor() { return new WorkshopEditor (*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new WorkshopProcessor(); }

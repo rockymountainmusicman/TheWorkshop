@@ -1,0 +1,5 @@
+id: steward
+class: TheStewardProcessor
+name: The Steward
+order: 70
+blurb: VU meter with automatic gain staging and limiter

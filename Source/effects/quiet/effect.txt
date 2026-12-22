@@ -1,0 +1,5 @@
+id: quiet
+class: QuietProcessor
+name: Quiet On The Set
+order: 250
+blurb: Noise suppression for hiss, hum, room tone and fans: learn the noise or let it adapt

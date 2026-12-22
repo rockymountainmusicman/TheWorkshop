@@ -53,7 +53,8 @@ private:
     bulbs::Stage stage[2];
     bulbs::Biquad hp[2];
     bulbs::PostFilter post[2];
-    ufx::adaa::LinearMatch dryMatch[2];          // the dry side through the tube path's linear response, for the mix
+    ufx::adaa::LinearMatch dryMatch[2], dryMatch2[2];   // the dry side through the tube path's linear response (the
+                                                        // tube curve and its ceiling: two ADAA stages), for the mix
     double lastHpHz = -1.0, lastLpHz = -1.0;
     int lastTube = -1;
     juce::SmoothedValue<float> driveSm, biasSm, mixSm, outSm;

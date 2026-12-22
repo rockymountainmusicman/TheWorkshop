@@ -70,7 +70,7 @@ void TheBulbsProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         stage[c].setCurve (&curveTable);
         hp[c].reset();
         post[c].reset();
-        dryMatch[c].reset();
+        dryMatch[c].reset(); dryMatch2[c].reset();
     }
     lastHpHz = lastLpHz = -1.0;
     lastTube = -1;
@@ -135,7 +135,7 @@ void TheBulbsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             for (int i = 0; i < cnt; ++i)
             {
                 const double x = (double) d[i];
-                const double dry = dryMatch[c].process (x);           // same (flat) linear response as the tube path
+                const double dry = dryMatch2[c].process (dryMatch[c].process (x));   // same (flat) linear response as the tube path
                 const double h = hpOn ? hp[c].process (x) : x;          // high-pass before the tube
                 const double wet = post[c].process (stage[c].process (h, op));   // tube, voicing, low-pass
                 const float m = mixS[i], g = outS[i];

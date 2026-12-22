@@ -1,0 +1,5 @@
+id: bulbs
+class: TheBulbsProcessor
+name: TheBulbs
+order: 130
+blurb: Tube saturator with six tube voicings, triode or pentode

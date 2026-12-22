@@ -1,0 +1,5 @@
+id: oxyde
+class: OxydeProcessor
+name: Oxyde
+order: 210
+blurb: Vintage tape machine: five machine styles, 3.75 / 7.5 / 15 / 30 ips, bias, head bump, wow, flutter, hiss

@@ -10,11 +10,12 @@
 //      -> two diodes into R17 = full-wave rectifier (the octave)
 //      -> C10 / C11 / C12 coupling, VOLUME, Q4 buffer
 //
-//  Everything is double precision in "volts" (1.0 = 1 V). Run it oversampled:
-//  the rectifier generates a lot of high harmonics.
+//  Everything is double precision in "volts" (1.0 = 1 V). The gain stage, its clip and the rectifier run at
+//  four times the host rate inside (Oversampled4x): the rectifier generates a lot of high harmonics.
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include "Adaa.h"
 
@@ -185,6 +186,73 @@ inline const ufx::adaa::TableCurve& splitterAndRectifierTable()
     return t;
 }
 
+// ------------------------------- 4x oversampling ---------------------------
+// The octave stage alone runs at four times the host rate. A full-wave rectifier doubles every frequency it is fed,
+// and the tones feeding it are already squared off by Q1/Q2, so what it makes reaches far past Nyquist; ADAA cannot
+// keep that from folding back the way it can for a plain clipper. Two 2x stages of polyphase IIR half-band filters
+// (pairs of all-pass chains): no reported latency, a few samples of delay at the very top only, flat to 20 kHz
+// within 1e-9 dB and about -99 dB in the stop band.
+struct HalfBand
+{
+    static constexpr int kMax = 8;
+    std::array<double, kMax> a {};
+    int n = 0;
+    struct Chain { std::array<double, kMax / 2> x1 {}, y1 {}; };
+    Chain c0, c1;
+    double prevOdd = 0.0;
+
+    template <size_t N> void set (const std::array<double, N>& coefs) { n = (int) N; for (size_t i = 0; i < N; ++i) a[i] = coefs[i]; }
+    void reset() { c0 = {}; c1 = {}; prevOdd = 0.0; }
+
+    // the all-pass chain made of every second coefficient, from 'first'
+    double run (Chain& c, int first, double x)
+    {
+        for (int i = first, k = 0; i < n; i += 2, ++k)
+        {
+            const double y = a[(size_t) i] * (x - c.y1[(size_t) k]) + c.x1[(size_t) k];
+            c.x1[(size_t) k] = x; c.y1[(size_t) k] = y; x = y;
+        }
+        return x;
+    }
+    // one sample in, two out (at twice the rate)
+    void up (double x, double& even, double& odd) { even = run (c0, 0, x); odd = run (c1, 1, x); }
+    // two samples in (at twice the rate), one out
+    double down (double even, double odd)
+    {
+        const double y = 0.5 * (run (c0, 0, even) + run (c1, 1, prevOdd));
+        prevOdd = odd;
+        return y;
+    }
+};
+
+class Oversampled4x
+{
+public:
+    Oversampled4x()
+    {
+        static constexpr std::array<double, 8> k1 { 0.040633460924, 0.150505129023, 0.300757055992, 0.460774504961,
+                                                    0.609524314896, 0.738503841119, 0.849223810392, 0.949742783705 };
+        static constexpr std::array<double, 4> k2 { 0.068833225195, 0.252219560295, 0.505996957989, 0.813394666607 };
+        up1.set (k1); dn1.set (k1); up2.set (k2); dn2.set (k2);
+    }
+    void reset() { up1.reset(); dn1.reset(); up2.reset(); dn2.reset(); }
+
+    template <class Fn> double process (double x, Fn&& f)
+    {
+        double e, o, u[4];
+        up1.up (x, e, o);
+        up2.up (e, u[0], u[1]);              // the second stage runs on the 2x stream, in time order
+        up2.up (o, u[2], u[3]);
+        for (double& v : u) v = f (v);
+        const double d0 = dn2.down (u[0], u[1]);
+        const double d1 = dn2.down (u[2], u[3]);
+        return dn1.down (d0, d1);
+    }
+
+private:
+    HalfBand up1, dn1, up2, dn2;
+};
+
 // ------------------------------- the effect --------------------------------
 struct ChannelParams
 {
@@ -205,8 +273,9 @@ public:
         const double rIn   = 1.0 / (1.0 / R1 + 1.0 / rBase);
         inHP.setHighpass (rcCorner (rIn, C2), fs);                       // ~50 Hz
         inLP.setLowpass  (rcCorner (sourceZ, C3), fs);                   // ~17 kHz
-        stageLP.setLowpass (9000.0, fs);                                 // gain-stage bandwidth
-        c6HP.setHighpass (rcCorner (R9 + 1.0 / (1.0 / R11 + 1.0 / R12), C6), fs);   // ~68 Hz
+        stageLP.setLowpass (9000.0, 4.0 * fs);                           // gain-stage bandwidth (at the 4x rate)
+        c6HP.setHighpass (rcCorner (R9 + 1.0 / (1.0 / R11 + 1.0 / R12), C6), 4.0 * fs);   // ~68 Hz (at the 4x rate)
+
         c10HP.setHighpass (rcCorner (P2, C10), fs);                      // ~16 Hz
         c11HP.setHighpass (rcCorner (1.0 / (1.0 / R18 + 1.0 / R19), C11), fs);      // ~14 Hz
         c12HP.setHighpass (rcCorner (R21, C12), fs);                     // ~11 Hz
@@ -226,6 +295,7 @@ public:
     {
         inHP.reset(); inLP.reset(); stageLP.reset(); c6HP.reset();
         c10HP.reset(); c11HP.reset(); c12HP.reset(); rectifier.reset();
+        os4.reset();
         clipQ12.reset(); octave.reset();
     }
 
@@ -252,14 +322,18 @@ public:
         // map FS to volts (roughly guitar level), then through the circuit
         double v = inLP.process (inHP.process (x * 0.5 * current.inGain));
 
-        // Q1/Q2 gain stage, then transistor-ish asymmetric clipping
-        v = clipQ12.process (v * gainLin);                 // asymClip (v, 2.0, 3.0)
-        v = stageLP.process (v);
-        v = c6HP.process (v);
-
-        // Q3 phase splitter (limited headroom, asymmetric: asymClip (v, 1.75, 2.3)), then the diodes + R17, a
-        // full-wave rectifier (rectifier.process (s) - N0): one alias-suppressed curve for the two
-        const double n = octave.process (v);
+        // Q1/Q2 gain stage and its asymmetric clip (asymClip (v, 2.0, 3.0)), the stage's bandwidth, C6, then Q3 and
+        // the rectifier: run at four times the host rate (see Oversampled4x), each curve still with ADAA there
+        const double g = gainLin;
+        const double n = os4.process (v, [this, g] (double s)
+        {
+            s = clipQ12.process (s * g);
+            s = stageLP.process (s);
+            s = c6HP.process (s);
+            // Q3 phase splitter (limited headroom, asymmetric: asymClip (v, 1.75, 2.3)), then the diodes + R17, a
+            // full-wave rectifier (rectifier.process (s) - N0): one alias-suppressed curve for the two
+            return octave.process (s);
+        });
 
         // C10 -> VOLUME -> C11 -> Q4 buffer -> C12
         double w = c12HP.process (c11HP.process (c10HP.process (n)));
@@ -282,6 +356,8 @@ private:
     Rectifier rectifier;                             // the plain rectifier (kept for the tests)
     ufx::adaa::Shaper<ufx::adaa::AsymSoftLimit> clipQ12 { { 2.0, 3.0 } };
     ufx::adaa::Shaper<ufx::adaa::TableRef> octave { { &splitterAndRectifierTable() } };
+    Oversampled4x os4;
+
 
 };
 
