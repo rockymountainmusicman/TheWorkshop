@@ -1,16 +1,30 @@
 name: Build
 
-on: [push, pull_request]
+# Windows and Linux build on every push. The Mac build only runs when started by hand
+# (Actions > Build > Run workflow), because GitHub's macOS runners were often not available:
+# the Mac job sat in the queue for hours and then failed the whole run.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# a newer push to the same branch cancels the older run that is still going
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["windows-latest","ubuntu-latest","macos-latest"]') || fromJSON('["windows-latest","ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    # a Mac runner problem must not mark the whole run as failed
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Linux deps
         if: runner.os == 'Linux'
@@ -29,7 +43,7 @@ jobs:
       - name: DSP test
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: TheWorkshop-${{ matrix.os }}
           path: build/TheWorkshop_artefacts/Release/VST3
@@ -53,7 +67,7 @@ jobs:
       - name: Upload installer
         if: runner.os == 'Windows'
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: TheWorkshop-installer
           path: installer/Output/TheWorkshop-Setup.exe
