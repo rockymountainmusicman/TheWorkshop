@@ -19,7 +19,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TheDynamoProcessor::layout()
         else
         {
             juce::NormalisableRange<float> r (p.lo, p.hi);
-            if (p.centre > p.lo && p.centre < p.hi && i != pMix && i != pLink && i != pCharacter && i != pAttackAmt && i != pSustainAmt && i != pInput && i != pOutput)
+            if (p.centre > p.lo && p.centre < p.hi && i != pMix && i != pLink && i != pCharacter && i != pAttackAmt && i != pSustainAmt && i != pInput && i != pOutput && i != pMakeup)
                 r.setSkewForCentre (p.centre);
             l.add (std::make_unique<juce::AudioParameterFloat> (id, p.name, r, p.def, juce::AudioParameterFloatAttributes().withLabel (p.unit)));
         }

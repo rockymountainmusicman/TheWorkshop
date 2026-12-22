@@ -34,6 +34,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | SpaceWheel | Five IRs on a wheel: rotate, ping-pong, random, a 16-step sequence or a manual morph between the spaces, tempo synced or free, with Spread so each ear hears a different space |
 | GateKeeper | Gate, expander and ducker: Classic / Smooth / Expander / Ducker, hysteresis, hold, lookahead, sidechain HPF / LPF with listen, stereo link, mix and a live level display with a draggable threshold |
 | Quiet On The Set | Spectral noise suppression: learn a noise print or let it adapt; reduction, sensitivity, release, smoothing, low / high band, listen to noise, live spectrum |
+| RaQ | Twelve outboard EQs in a four-slot rack: inductor, passive tube, stepped, air, sweep, parametric, console and graphic units, each with its own panel, drive and trim |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to

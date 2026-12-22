@@ -140,7 +140,12 @@ target_sources(TheWorkshop PRIVATE
     Source/effects/quiet/dsp/QuietDsp.h
     Source/effects/dynamo/PluginProcessor.cpp
     Source/effects/dynamo/DynamoFace.h
-    Source/effects/dynamo/dsp/DynamoEngine.h)
+    Source/effects/dynamo/dsp/DynamoEngine.h
+    Source/effects/raq/PluginProcessor.cpp
+    Source/effects/raq/RaqFace.h
+    Source/effects/raq/RaqFonts.h
+    Source/effects/raq/dsp/RaqEngine.h
+    Source/effects/raq/dsp/Adaa.h)
 
 target_compile_definitions(TheWorkshop PUBLIC
     JUCE_WEB_BROWSER=0

@@ -26,6 +26,7 @@
 #include "effects/gatekeeper/PluginProcessor.h"
 #include "effects/quiet/PluginProcessor.h"
 #include "effects/dynamo/PluginProcessor.h"
+#include "effects/raq/PluginProcessor.h"
 
 namespace
 {
@@ -56,6 +57,7 @@ namespace
         { "gatekeeper", "GateKeeper",     "Gate, expander and ducker: hysteresis, hold, lookahead, sidechain filters and listen, live display" },
         { "quiet",      "Quiet On The Set", "Noise suppression: learn the noise or let it adapt; hiss, hum, room tone, fans" },
         { "dynamo",     "TheDynamo",      "23 dynamics in one: tube, optical, FET, diode-bridge and VCA compressors, limiters, a gate and a transient shaper" },
+        { "raq",        "RaQ",            "Twelve outboard EQs in a four-slot rack: inductor, passive tube, stepped, air, parametric and graphic" },
     };
 }
 
@@ -98,6 +100,7 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::GateKeeper: return std::make_unique<GateKeeperProcessor>();
         case EffectType::Quiet:      return std::make_unique<QuietProcessor>();
         case EffectType::Dynamo:     return std::make_unique<TheDynamoProcessor>();
+        case EffectType::Raq:        return std::make_unique<RaqProcessor>();
     }
     return nullptr;
 }
