@@ -43,8 +43,11 @@ juce_add_plugin(TheWorkshop
     COMPANY_NAME "uFx"
     PLUGIN_MANUFACTURER_CODE uFx1
     PLUGIN_CODE Wksp
-    FORMATS VST3 Standalone
+    FORMATS VST3 Standalone AU
     PRODUCT_NAME "The Workshop"
+    BUNDLE_ID com.ufxaudio.theworkshop
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "The Workshop needs your audio input to process it."
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE

@@ -1,40 +1,75 @@
-; Inno Setup script, built by the CI workflow (see .github/workflows/build.yml)
+; The Workshop by uFx Audio: the Windows installer (Inno Setup 6), made by .github/workflows/build.yml. All uFx Audio installers work alike:
+;   VST3 plugin   C:\Program Files\Common Files\VST3\uFx Audio
+;   app           C:\Program Files\uFx Audio\The Workshop, with a Desktop shortcut you can untick
+; Versions from before the uFx Audio folder are removed first, so no plugin is there twice. Presets and settings are kept.
+#ifndef MyVersion
+  #define MyVersion "0.1.0"
+#endif
+#define MyApp "The Workshop"
+#define MyVst3 "The Workshop.vst3"
+#define MyExe "The Workshop.exe"
+
 [Setup]
 AppId={{3B9F2C61-84D7-4E0A-B1C5-6A27D0E8F4B9}
-AppName=The Workshop
-AppVersion=0.1.0
-AppPublisher=uFx
-DefaultDirName={autopf}\The Workshop
+AppName={#MyApp}
+AppVersion={#MyVersion}
+AppPublisher=uFx Audio
+DefaultDirName={autopf}\uFx Audio\The Workshop
+DisableDirPage=yes
+UsePreviousAppDir=no
 DisableProgramGroupPage=yes
 SourceDir=..
 OutputDir=installer\Output
 OutputBaseFilename=TheWorkshop-Setup
 Compression=lzma2
 SolidCompression=yes
-ArchitecturesAllowed=x64
-ArchitecturesInstallIn64BitMode=x64
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
+UninstallDisplayName={#MyApp} (uFx Audio)
+UninstallDisplayIcon={app}\{#MyExe}
 
 [Types]
-Name: "full"; Description: "Full installation"
-Name: "custom"; Description: "Custom installation"; Flags: iscustom
+Name: "full"; Description: "VST3 plugin and standalone app"
+Name: "custom"; Description: "Choose what to install"; Flags: iscustom
 
 [Components]
 Name: "vst3"; Description: "VST3 plugin"; Types: full custom; Flags: fixed
-Name: "standalone"; Description: "Standalone application"; Types: full
+Name: "standalone"; Description: "Standalone app"; Types: full
 
 [Tasks]
-Name: "desktopicon"; Description: "Create desktop shortcuts for the standalone apps"; GroupDescription: "Shortcuts:"
+Name: "desktopicon"; Description: "Put a {#MyApp} shortcut on the Desktop"; GroupDescription: "Shortcuts:"; Components: standalone
+
+[InstallDelete]
+Type: filesandordirs; Name: "{commoncf64}\VST3\{#MyVst3}"
+Type: files; Name: "{autoprograms}\{#MyApp}.lnk"
 
 [Files]
-Source: "dist\VST3\The Workshop.vst3\*"; DestDir: "{commoncf64}\VST3\The Workshop.vst3"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: vst3
-Source: "dist\Scanner\TheWorkshopScanner.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: vst3
-Source: "dist\Scanner\TheWorkshopPackInstaller.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: vst3
+Source: "dist\VST3\{#MyVst3}\*"; DestDir: "{commoncf64}\VST3\uFx Audio\{#MyVst3}"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: vst3
+Source: "dist\Standalone\{#MyExe}"; DestDir: "{app}"; Flags: ignoreversion; Components: standalone
+Source: "dist\Scanner\TheWorkshopScanner.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: vst3
+Source: "dist\Scanner\TheWorkshopPackInstaller.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: vst3
 Source: "docs\TheWorkshop-Manual.pdf"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "dist\Standalone\The Workshop.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: standalone
 
 [Icons]
-Name: "{autoprograms}\The Workshop"; Filename: "{app}\The Workshop.exe"; Components: standalone
-Name: "{autoprograms}\The Workshop Manual"; Filename: "{app}\TheWorkshop-Manual.pdf"
-Name: "{autodesktop}\The Workshop"; Filename: "{app}\The Workshop.exe"; Components: standalone; Tasks: desktopicon
-Name: "{autodesktop}\The Workshop Manual"; Filename: "{app}\TheWorkshop-Manual.pdf"; Tasks: desktopicon
+Name: "{autoprograms}\uFx Audio\{#MyApp}"; Filename: "{app}\{#MyExe}"; Components: standalone
+Name: "{autoprograms}\uFx Audio\{#MyApp} Manual"; Filename: "{app}\TheWorkshop-Manual.pdf"
+Name: "{autodesktop}\{#MyApp}"; Filename: "{app}\{#MyExe}"; Components: standalone; Tasks: desktopicon
+Name: "{autodesktop}\{#MyApp} Manual"; Filename: "{app}\TheWorkshop-Manual.pdf"; Tasks: desktopicon
+
+[Code]
+// An installed version that lives in another folder (from before the uFx Audio folder) is uninstalled first.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Key, OldDir, Uninstaller: String;
+  Code: Integer;
+begin
+  Result := '';
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + ExpandConstant('{{3B9F2C61-84D7-4E0A-B1C5-6A27D0E8F4B9}') + '_is1';
+  if RegQueryStringValue(HKA, Key, 'Inno Setup: App Path', OldDir)
+     and (CompareText(RemoveBackslashUnlessRoot(OldDir), ExpandConstant('{app}')) <> 0)
+     and RegQueryStringValue(HKA, Key, 'UninstallString', Uninstaller) then
+    if not Exec(RemoveQuotes(Uninstaller), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Log('The earlier version could not be uninstalled: ' + SysErrorMessage(Code));
+end;
