@@ -1,0 +1,12 @@
+name: Window test
+on: push
+concurrency: { group: wt, cancel-in-progress: true }
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - run: cmake -B build
+      - run: cmake --build build --config Release --parallel 4 --target WorkshopPluginWindowTest
+      - run: ctest --test-dir build -C Release -R PluginWindow -V --timeout 90
