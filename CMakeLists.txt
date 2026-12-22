@@ -36,7 +36,7 @@ set_target_properties(nam_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # Optional app icon: a square PNG named icon.png next to this file is used for the standalone app.
 set(WS_ICON_ARGS "")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
-    set(WS_ICON_ARGS ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
+    set(WS_ICON_ARGS ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/icon.png" ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/icons/icon-small.png")
 endif()
 
 juce_add_plugin(TheWorkshop
@@ -54,6 +54,14 @@ juce_add_plugin(TheWorkshop
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES Fx
     ${WS_ICON_ARGS})
+
+# JUCE has just made an .ico or .icns from the PNGs. Use the hand-drawn ones instead: they have a simpler drawing for the
+# smallest sizes.
+get_target_property(APP_ICON_FILE TheWorkshop JUCE_ICON_FILE)
+if(APP_ICON_FILE)
+    get_filename_component(APP_ICON_EXT "${APP_ICON_FILE}" EXT)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/icons/icon${APP_ICON_EXT}" "${APP_ICON_FILE}" COPYONLY)
+endif()
 
 target_sources(TheWorkshop PRIVATE
     Source/PluginProcessor.cpp
@@ -183,6 +191,11 @@ target_link_libraries(TheWorkshopScanner PRIVATE
 
 # Pack installer: Export pack makes "<pack> Setup.exe" by copying this program and adding the pack to its end.
 juce_add_gui_app(TheWorkshopPackInstaller PRODUCT_NAME "TheWorkshopPackInstaller" COMPANY_NAME "uFx" ${WS_ICON_ARGS})
+get_target_property(APP_ICON_FILE TheWorkshopPackInstaller JUCE_ICON_FILE)
+if(APP_ICON_FILE)
+    get_filename_component(APP_ICON_EXT "${APP_ICON_FILE}" EXT)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/icons/icon${APP_ICON_EXT}" "${APP_ICON_FILE}" COPYONLY)
+endif()
 target_sources(TheWorkshopPackInstaller PRIVATE PackInstaller/PackInstaller.cpp Source/pack/PackFormat.h)
 target_include_directories(TheWorkshopPackInstaller PRIVATE Source)
 target_compile_definitions(TheWorkshopPackInstaller PRIVATE
