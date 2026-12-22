@@ -53,8 +53,11 @@ Source: "dist\Standalone\{#MyExe}"; DestDir: "{app}"; Flags: ignoreversion; Comp
 Source: "dist\Scanner\TheWorkshopScanner.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: vst3
 Source: "dist\Scanner\TheWorkshopPackInstaller.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: vst3
 Source: "docs\TheWorkshop-Manual.pdf"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+; one uninstaller for all uFx Audio products: the newest version stays, and it goes with the last product
+Source: "installer\uninstaller\windows\Output\uFx Uninstaller.exe"; DestDir: "{commonpf64}\uFx Audio"; Flags: sharedfile uninsnosharedfileprompt
 
 [Icons]
+Name: "{commonprograms}\uFx Audio\uFx Uninstaller"; Filename: "{commonpf64}\uFx Audio\uFx Uninstaller.exe"; Comment: "Remove uFx Audio products"; Flags: uninsneveruninstall
 Name: "{autoprograms}\uFx Audio\{#MyApp}"; Filename: "{app}\{#MyExe}"; Components: standalone
 Name: "{autoprograms}\uFx Audio\{#MyApp} Manual"; Filename: "{app}\TheWorkshop-Manual.pdf"
 Name: "{autodesktop}\{#MyApp}"; Filename: "{app}\{#MyExe}"; Components: standalone; Tasks: desktopicon
@@ -74,4 +77,16 @@ begin
      and RegQueryStringValue(HKA, Key, 'UninstallString', Uninstaller) then
     if not Exec(RemoveQuotes(Uninstaller), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code) then
       Log('The earlier version could not be uninstalled: ' + SysErrorMessage(Code));
+end;
+
+// uFx Uninstaller is shared by all uFx Audio products. Windows counts them, and takes the program away with the last one; its Start
+// menu entry goes here.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usPostUninstall) and not FileExists(ExpandConstant('{commonpf64}\uFx Audio\uFx Uninstaller.exe')) then
+  begin
+    DeleteFile(ExpandConstant('{commonprograms}\uFx Audio\uFx Uninstaller.lnk'));
+    RemoveDir(ExpandConstant('{commonprograms}\uFx Audio'));
+    RemoveDir(ExpandConstant('{commonpf64}\uFx Audio'));
+  end;
 end;
