@@ -137,7 +137,10 @@ target_sources(TheWorkshop PRIVATE
     Source/effects/gatekeeper/dsp/GateDsp.h
     Source/effects/quiet/PluginProcessor.cpp
     Source/effects/quiet/PluginEditor.cpp
-    Source/effects/quiet/dsp/QuietDsp.h)
+    Source/effects/quiet/dsp/QuietDsp.h
+    Source/effects/dynamo/PluginProcessor.cpp
+    Source/effects/dynamo/DynamoFace.h
+    Source/effects/dynamo/dsp/DynamoEngine.h)
 
 target_compile_definitions(TheWorkshop PUBLIC
     JUCE_WEB_BROWSER=0

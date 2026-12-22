@@ -25,6 +25,7 @@
 #include "effects/spacewheel/PluginProcessor.h"
 #include "effects/gatekeeper/PluginProcessor.h"
 #include "effects/quiet/PluginProcessor.h"
+#include "effects/dynamo/PluginProcessor.h"
 
 namespace
 {
@@ -54,6 +55,7 @@ namespace
         { "spacewheel", "SpaceWheel",     "Five IRs on a wheel: rotate, ping-pong, random, sequence or morph between spaces, tempo synced" },
         { "gatekeeper", "GateKeeper",     "Gate, expander and ducker: hysteresis, hold, lookahead, sidechain filters and listen, live display" },
         { "quiet",      "Quiet On The Set", "Noise suppression: learn the noise or let it adapt; hiss, hum, room tone, fans" },
+        { "dynamo",     "TheDynamo",      "23 dynamics in one: tube, optical, FET, diode-bridge and VCA compressors, limiters, a gate and a transient shaper" },
     };
 }
 
@@ -95,6 +97,7 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::SpaceWheel: return std::make_unique<SpaceWheelProcessor>();
         case EffectType::GateKeeper: return std::make_unique<GateKeeperProcessor>();
         case EffectType::Quiet:      return std::make_unique<QuietProcessor>();
+        case EffectType::Dynamo:     return std::make_unique<TheDynamoProcessor>();
     }
     return nullptr;
 }
