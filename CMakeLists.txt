@@ -145,7 +145,10 @@ target_sources(TheWorkshop PRIVATE
     Source/effects/raq/RaqFace.h
     Source/effects/raq/RaqFonts.h
     Source/effects/raq/dsp/RaqEngine.h
-    Source/effects/raq/dsp/Adaa.h)
+    Source/effects/raq/dsp/Adaa.h
+    Source/effects/ultimatefx/PluginProcessor.cpp
+    Source/effects/ultimatefx/UltimateFace.h
+    Source/effects/ultimatefx/dsp/UltimateEngine.h)
 
 target_compile_definitions(TheWorkshop PUBLIC
     JUCE_WEB_BROWSER=0

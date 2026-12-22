@@ -27,6 +27,7 @@
 #include "effects/quiet/PluginProcessor.h"
 #include "effects/dynamo/PluginProcessor.h"
 #include "effects/raq/PluginProcessor.h"
+#include "effects/ultimatefx/PluginProcessor.h"
 
 namespace
 {
@@ -58,6 +59,7 @@ namespace
         { "quiet",      "Quiet On The Set", "Noise suppression: learn the noise or let it adapt; hiss, hum, room tone, fans" },
         { "dynamo",     "TheDynamo",      "23 dynamics in one: tube, optical, FET, diode-bridge and VCA compressors, limiters, a gate and a transient shaper" },
         { "raq",        "RaQ",            "Twelve outboard EQs in a four-slot rack: inductor, passive tube, stepped, air, parametric and graphic" },
+        { "ultimatefx", "UltimateFX",     "13 classic effects in one: digital reverbs and a plate, delays, a harmonizer, a spatial chorus and an enhancer" },
     };
 }
 
@@ -101,6 +103,7 @@ std::unique_ptr<juce::AudioProcessor> createEffect (EffectType t)
         case EffectType::Quiet:      return std::make_unique<QuietProcessor>();
         case EffectType::Dynamo:     return std::make_unique<TheDynamoProcessor>();
         case EffectType::Raq:        return std::make_unique<RaqProcessor>();
+        case EffectType::UltimateFx: return std::make_unique<UltimateFXProcessor>();
     }
     return nullptr;
 }

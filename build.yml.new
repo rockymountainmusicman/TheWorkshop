@@ -38,7 +38,9 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        # a fixed job count: a bare --parallel lets make start an unlimited number of compilers on Linux,
+        # which runs the runner out of memory and the job gets killed with no error message
+        run: cmake --build build --config Release --parallel 4
 
       - name: DSP test
         run: ctest --test-dir build -C Release --output-on-failure
