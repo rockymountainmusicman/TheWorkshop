@@ -5,10 +5,10 @@
 #include "UserPresets.h"
 
 // Two reels that turn at the chosen tape speed, the machine's name plate and two VU meters.
-class ReelView : public juce::Component
+class OxydeReelView : public juce::Component
 {
 public:
-    explicit ReelView (OxydeProcessor& p) : proc (p) {}
+    explicit OxydeReelView (OxydeProcessor& p) : proc (p) {}
     void paint (juce::Graphics&) override;
     void tick();
 private:
@@ -44,7 +44,7 @@ private:
     juce::Component content;
     static constexpr int baseW = 900, baseH = 540;
 
-    ReelView reels;
+    OxydeReelView reels;
     juce::ComboBox machineBox;
     std::unique_ptr<ufx::PresetBar> presets;   // factory presets + your own (Save / Delete)
     std::unique_ptr<CA> machineAtt;

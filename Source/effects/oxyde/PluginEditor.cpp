@@ -2,7 +2,7 @@
 
 namespace { const juce::Colour rust { 0xffd9773a }; }
 
-void ReelView::tick()
+void OxydeReelView::tick()
 {
     const int sp = (int) proc.apvts.getRawParameterValue ("speed")->load();
     angle += 0.05f * (float) oxyde::speedIps (sp) / 7.5f;
@@ -13,7 +13,7 @@ void ReelView::tick()
     repaint();
 }
 
-void ReelView::drawReel (juce::Graphics& g, juce::Point<float> c, float radius, float a, float fill)
+void OxydeReelView::drawReel (juce::Graphics& g, juce::Point<float> c, float radius, float a, float fill)
 {
     g.setColour (juce::Colour (0xff3a2c22));
     g.fillEllipse (juce::Rectangle<float> (radius * 2 * fill, radius * 2 * fill).withCentre (c));      // the tape pack
@@ -30,7 +30,7 @@ void ReelView::drawReel (juce::Graphics& g, juce::Point<float> c, float radius, 
     g.fillEllipse (juce::Rectangle<float> (radius * 0.35f, radius * 0.35f).withCentre (c));
 }
 
-void ReelView::drawVu (juce::Graphics& g, juce::Rectangle<float> r, float db, const juce::String& label)
+void OxydeReelView::drawVu (juce::Graphics& g, juce::Rectangle<float> r, float db, const juce::String& label)
 {
     g.setColour (juce::Colour (0xfff1e2b8));
     g.fillRoundedRectangle (r, 6.0f);
@@ -53,7 +53,7 @@ void ReelView::drawVu (juce::Graphics& g, juce::Rectangle<float> r, float db, co
     g.drawText (label, r.removeFromBottom (18.0f), juce::Justification::centred);
 }
 
-void ReelView::paint (juce::Graphics& g)
+void OxydeReelView::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
     g.setColour (juce::Colour (0xff1d1c1f));
