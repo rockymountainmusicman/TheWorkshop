@@ -117,7 +117,12 @@ bool NamFxProcessor::loadModel (const juce::File& f, juce::String& error)
 {
     try
     {
-        std::unique_ptr<nam::DSP> dsp = nam::get_dsp (std::filesystem::path (f.getFullPathName().toStdString()));
+       #if JUCE_WINDOWS
+        const std::filesystem::path file (f.getFullPathName().toWideCharPointer());     // names with accents and the like
+       #else
+        const std::filesystem::path file (f.getFullPathName().toStdString());
+       #endif
+        std::unique_ptr<nam::DSP> dsp = nam::get_dsp (file);
         if (dsp == nullptr) { error = "Could not read that file as a NAM model"; return false; }
         dsp->Reset (sr, maxBlock);
         std::shared_ptr<nam::DSP> fresh (std::move (dsp));

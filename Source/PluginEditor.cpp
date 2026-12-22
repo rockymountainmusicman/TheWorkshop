@@ -390,7 +390,7 @@ void WorkshopEditor::showRigsMenu()
 void WorkshopEditor::showPacksMenu()
 {
     juce::PopupMenu m;
-    m.addItem (1, "Export pack...  (rigs with their IRs and NAM models, as .zip + Windows installer)");
+    m.addItem (1, "Export pack...  (rigs with their IRs and NAM models: a .zip for Windows, Mac and Linux, + Windows installer)");
     m.addItem (2, "Import pack...  (.zip, or a pack installer .exe)");
     juce::Component::SafePointer<WorkshopEditor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&packsBtn),

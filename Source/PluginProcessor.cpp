@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "AssetUser.h"
+#include "Vst3Find.h"
 #include "PluginEditor.h"
 #include "pack/PackFormat.h"
 
@@ -797,7 +798,16 @@ namespace
        #endif
         juce::Array<juce::File> candidates;
         candidates.add (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (exeName));
-        candidates.add (juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("The Workshop").getChildFile (exeName));
+        // where the installers put it, for the plugin running inside a DAW
+       #if JUCE_WINDOWS
+        const auto programs = juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory);
+        candidates.add (programs.getChildFile ("uFx Audio").getChildFile ("The Workshop").getChildFile (exeName));
+        candidates.add (programs.getChildFile ("The Workshop").getChildFile (exeName));
+       #elif JUCE_MAC
+        candidates.add (juce::File ("/Applications/uFx Audio/The Workshop.app/Contents/MacOS").getChildFile (exeName));
+       #else
+        candidates.add (juce::File ("~/.local/share/uFx Audio/The Workshop").getChildFile (exeName));
+       #endif
         candidates.add (juce::File::getSpecialLocation (juce::File::currentApplicationFile).getSiblingFile (exeName));
         for (auto& f : candidates)
             if (f.existsAsFile()) return f;
@@ -811,7 +821,9 @@ juce::File WorkshopProcessor::findPackInstallerExe()
     const juce::String exeName ("TheWorkshopPackInstaller.exe");
     juce::Array<juce::File> candidates;
     candidates.add (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (exeName));
-    candidates.add (juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("The Workshop").getChildFile (exeName));
+    const auto programs = juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory);
+    candidates.add (programs.getChildFile ("uFx Audio").getChildFile ("The Workshop").getChildFile (exeName));
+    candidates.add (programs.getChildFile ("The Workshop").getChildFile (exeName));
     candidates.add (juce::File::getSpecialLocation (juce::File::currentApplicationFile).getSiblingFile (exeName));
     for (auto& f : candidates)
         if (f.existsAsFile()) return f;
@@ -1015,9 +1027,19 @@ void WorkshopProcessor::handleAsyncUpdate()
             if (auto* dx = e->getChildByName ("PLUGIN")) d.loadFromXml (*dx);
             if (d.name.isEmpty()) continue;
 
-            // find the plugin in the scanned list (its file may have moved), and skip ones that were dropped
             juce::StringArray blacklist;
             blacklistFile().readLines (blacklist);
+
+            // the plugin's file may have moved, or the rig may come from another computer (Windows, Mac or Linux): find it here
+            juce::VST3PluginFormat vst3;
+            loadingMarker().replaceWithText (d.fileOrIdentifier);
+            d = vst3find::resolve (d, knownPlugins.getTypes(), vst3, [&]
+            {
+                auto files = vst3.searchPathsForPlugins (vst3.getDefaultLocationsToSearch(), true, false);
+                for (auto& dropped : blacklist) files.removeString (dropped);
+                return files;
+            });
+            loadingMarker().deleteFile();
             if (blacklist.contains (d.fileOrIdentifier)) { warnings.add (d.name + " was dropped earlier (it hung or crashed) and was left out"); continue; }
 
             juce::String err;
