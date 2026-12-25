@@ -2,6 +2,7 @@
 //   WorkshopNamTest                        the checks
 //   WorkshopNamTest --panels DIR [NAM]     pictures of the panel (needs a screen, or xvfb-run)
 //   WorkshopNamTest --study NAM            makes the light copies of a capture and says how close they are and what they cost
+//   WorkshopNamTest --switch NAM           the same by way of the panel's switch, in the background
 //   WorkshopNamTest --render NAM OUT       plays a capture with the EQ and match as they are when new, to compare two builds with cmp
 #include "effects/nam/PluginProcessor.h"
 #include <cstdio>
@@ -83,6 +84,18 @@ int main (int argc, char** argv)
         return 0;
     }
    #ifndef NAM_TEST_RENDER_ONLY
+    if (argc > 2 && juce::String (argv[1]) == "--switch")        // the whole way: the panel's switch, the study, the file in the Light NAMs folder
+    {
+        Player a (arg (2)); set (a.p, "version", 1); juce::String last;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        while (! last.startsWith ("Light copy") && ! last.startsWith ("No copy") && juce::Time::getMillisecondCounterHiRes() - t0 < 900e3)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (500);
+            if (const auto n = a.p.versionNote(); n != last) last = n;
+        }
+        std::printf ("%.0f s: %s\n", (juce::Time::getMillisecondCounterHiRes() - t0) / 1000, last.toRawUTF8());
+        return last.startsWith ("Light copy") ? 0 : 1;
+    }
     if (argc > 2 && juce::String (argv[1]) == "--study")
     {
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
@@ -229,6 +242,15 @@ int main (int argc, char** argv)
         play (b, flat); set (b, "version", 2); const auto moved = play (b, flat);
         float step = 0; for (int i = 1; i < 48000; ++i) step = juce::jmax (step, std::abs (moved.getSample (0, i) - moved.getSample (0, i - 1)));
         check (step < 0.03f, "switching while a note sounds makes no click: largest step " + juce::String (step, 4));
+    }
+    {   // closing the plugin in the middle of a study
+        const auto t0 = juce::Time::getMillisecondCounter();
+        {
+            Player a (loud.getFile()); set (a.p, "version", 1);
+            for (int i = 0; i < 20; ++i) { play (a.p, strums (0.05, 0.1f)); juce::MessageManager::getInstance()->runDispatchLoopUntil (50); }
+            check (a.p.versionNote().startsWith ("Studying"), "asking for a copy starts the study: " + a.p.versionNote());
+        }
+        check (juce::Time::getMillisecondCounter() - t0 < 6000, "and closing in the middle of it does not hang");
     }
     std::printf (fails == 0 ? "All NAM Input checks passed\n" : "%d failed\n", fails);
    #endif
