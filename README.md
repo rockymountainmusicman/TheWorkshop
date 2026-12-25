@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with forty-three effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
+One program with forty-six effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
 any way you like with **TheVirtualPatchbay**. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
@@ -52,6 +52,9 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | Burnt Umber | Mid-forward overdrive that keeps the clean guitar underneath |
 | The Ulysses | Hard distortion with silicon, germanium or LED clipping |
 | The Bulbs Two | Tube saturator with six more tubes: 12AY7, 6SL7, EF86, EL84, 6L6 and 6550 |
+| Space Mod | SpaceWheel with modulation in place of reverb: five places on a wheel, each holding a chorus, flange, tape flange, tremolo, vibrato, rotary speaker, micro pitch or phaser, turned by a motion program in tempo or free |
+| Cabby | Up to five speaker cabinet IRs, lined up in time, kept from piling up on each other and played as one, with a folder browser, Smart EQ and house cabinets |
+| The Direct Line | Direct box with two voices: a tube box with an output transformer, and a clean one |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to

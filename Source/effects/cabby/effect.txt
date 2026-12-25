@@ -1,0 +1,6 @@
+id: cabby
+class: CabbyProcessor
+name: Cabby
+category: Speaker cabinets
+order: 440
+blurb: Up to five cabinet IRs, lined up in time and played as one

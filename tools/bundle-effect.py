@@ -10,7 +10,7 @@ A repository that holds several plugins with one CMakeLists.txt needs the plugin
 
     python tools/bundle-effect.py ../UmberfieldPedals --source umber --shared common --id burntumber --blurb "..."
 
-Names that another effect uses too (classes, and the namespaces look, amp and pedal) get the effect's id in front, so
+Names that another effect uses too (classes and namespaces, but for the shared ufx) get the effect's id in front, so
 that two plugins can't mix in one program.
 The Workshop's own changes to an effect are overwritten, so make changes in the plugin's repository and run this again.
 """
@@ -39,7 +39,7 @@ several = a.source != "Source"
 for folder, to in ((a.source, "."), (a.shared, a.shared)):
     if folder:
         for p in sorted((a.repo / folder).glob("*") if several else (a.repo / folder).rglob("*")):
-            if p.suffix in (".h", ".cpp"):
+            if p.suffix in (".h", ".cpp") and p.name != "StandaloneApp.cpp":    # the standalone program's window
                 sources[pathlib.Path(to) / p.relative_to(a.repo / folder)] = p.read_text(encoding="utf-8")
 if a.shared:
     sources = {q: s.replace(f'"../{a.shared}/', f'"{a.shared}/') for q, s in sources.items()}
@@ -80,6 +80,12 @@ def global_classes(text):
         elif depth == 0: found.add(m.group(1))
     return found
 
+def namespaces(text):
+    return set(re.findall(r"(?m)^namespace (\w+)", text)) - {"ufx"}
+
+theirs = set().union(*(namespaces(f.read_text(encoding="utf-8")) for f in (root / "Source" / "effects").rglob("*")
+                       if f.suffix in (".h", ".cpp") and dest not in f.parents and "tests" not in f.parts))
+clashing = {"look", "amp", "pedal"} | (theirs & set().union(*(namespaces(s) for s in sources.values())))
 others = set().union(*(global_classes(f.read_text(encoding="utf-8")) for f in (root / "Source").rglob("*")
                        if f.suffix in (".h", ".cpp") and dest not in f.parents and "tests" not in f.parts))
 mine = set().union(*(global_classes(s) for s in sources.values()))
@@ -89,7 +95,7 @@ if cls in others:
 
 def separate(s):
     """Gives names that other effects use too the effect's id in front."""
-    for ns in ("look", "amp", "pedal"):
+    for ns in sorted(clashing):
         s = re.sub(rf"\bnamespace {ns}\b", f"namespace {fx}{ns}", s)
         s = re.sub(rf"\b{ns}::", f"{fx}{ns}::", s)
     for c in taken:
@@ -145,15 +151,17 @@ for path, s in sources.items():
     q.write_text(s, encoding="utf-8", newline="\n")
 if assets:
     (dest / "assets").mkdir()
-    licences = [f for f in sorted((a.repo / "assets").rglob("*OFL*.txt"))
+    licences = [f for f in sorted({*(a.repo / "assets").rglob("*OFL*.txt"), *(g for x in assets for g in x.parent.glob("*OFL*.txt"))})
                 if not several or any(x.name.startswith(f.name.split("-")[0]) for x in assets)]
     for f in assets + licences:
         shutil.copy(f, dest / "assets")
+for f in a.repo.glob("FONTS-LICENSE.txt"):      # fonts that are in the code
+    shutil.copy(f, dest)
 for p in sorted((a.repo / "tests").glob("*.cpp")):
     s = p.read_text(encoding="utf-8")
     if several and set(re.findall(r'"\.\./(\w+)/', s)) != {a.source}:
         continue                               # it tests other plugins as well
-    if "juce" not in s.lower().replace("juce-free", ""):
+    if "juce" not in re.sub("juce-free|without juce", "", s.lower()):
         (dest / "tests").mkdir(exist_ok=True)
         s = separate(s.replace(f'"../{a.source}/', '"../'))
         (dest / "tests" / p.name).write_text(s, encoding="utf-8", newline="\n")

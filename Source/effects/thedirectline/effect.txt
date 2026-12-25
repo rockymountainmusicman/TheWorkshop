@@ -1,0 +1,6 @@
+id: thedirectline
+class: DirectLineProcessor
+name: The Direct Line
+category: Preamps and tuner
+order: 450
+blurb: Direct box with a tube voice and a clean one

@@ -1,0 +1,7 @@
+id: spacemod
+class: SpaceModProcessor
+name: Space Mod
+category: Modulation and movement
+order: 430
+blurb: Eight movements, five places on a wheel - chorus, flange, tremolo, rotary and more
+data: SpaceModArt
