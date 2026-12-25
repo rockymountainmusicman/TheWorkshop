@@ -25,9 +25,10 @@ public:
         const double low = openCurrent(), half = 0.5 * turns; if (single) return alone (driveA, low);
         const double full = screenVolts(), ga = grid (driveA - blockA + bias, a.grid), gb = grid (driveB - blockB + bias, b.grid), sa = full - 470.0 * screen (ga, 424.0), sb = full - 470.0 * screen (gb, 424.0);
         double lo = -2.2 * top / turns, hi = -lo, v = std::clamp (was, lo, hi);
+        const classicpetalumaamp::Beam upper (ga, sa), lower (gb, sb);
         for (int n = 0; n < 40; ++n)
         {
-            const auto fa = tube (top - half * v, ga, sa), fb = tube (top + half * v, gb, sb); const double e = half * (fa.i - fb.i) - low - load * v; (e > 0.0 ? lo : hi) = v; a.i = fa.i; b.i = fb.i;
+            const auto fa = upper.plate (top - half * v), fb = lower.plate (top + half * v); const double e = half * (fa.i - fb.i) - low - load * v; (e > 0.0 ? lo : hi) = v; a.i = fa.i; b.i = fb.i;
             double next = v + e / (half * half * (fa.dp + fb.dp) + load); if (next < lo || next > hi) next = 0.5 * (lo + hi);
             const double moved = std::abs (next - v); v = next; if (moved < 1.0e-5) break;                               // each round squares the error
         }

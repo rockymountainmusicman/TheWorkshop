@@ -25,9 +25,10 @@ public:
     {
         const double low = openCurrent(), h = 0.5 * turns, full = top - 2.0, ga = grid (driveA - blockA + bias, a.grid), gb = grid (driveB - blockB + bias, b.grid), sa = full - 470.0 * screen (ga, full - 9.0), sb = full - 470.0 * screen (gb, full - 9.0);
         double lo = -2.2 * top / turns, hi = -lo, v = std::clamp (was, lo, hi);
+        const thebumblebeeamp::Beam upper (ga, sa), lower (gb, sb);
         for (int n = 0; n < 40; ++n)
         {
-            const auto fa = tube (top - h * v, ga, sa), fb = tube (top + h * v, gb, sb); const double e = h * pairs * (fa.i - fb.i) - low - load * v; (e > 0.0 ? lo : hi) = v; a.i = pairs * fa.i; b.i = pairs * fb.i;
+            const auto fa = upper.plate (top - h * v), fb = lower.plate (top + h * v); const double e = h * pairs * (fa.i - fb.i) - low - load * v; (e > 0.0 ? lo : hi) = v; a.i = pairs * fa.i; b.i = pairs * fb.i;
             double next = v + e / (h * h * pairs * (fa.dp + fb.dp) + load); if (next < lo || next > hi) next = 0.5 * (lo + hi);
             const double moved = std::abs (next - v); v = next; if (moved < 1.0e-5) break;                               // each round squares the error
         }
@@ -55,7 +56,6 @@ private:
     using Row = std::array<double, N>;
     struct Tube { double i = 0, grid = 0; };
     double half() const { return 0.5 * dt / 1.0e-6; }
-    static thebumblebeeamp::Flow tube (double vp, double vg, double vs) { thebumblebeeamp::Device d; d.pentode = true; d.mu = 8.0; d.kg = 1465.24; d.kp = 49.2357; d.screen = vs; return d.plate (vp, vg); }
     static double screen (double vg, double vs) { const double u = std::max (0.0, vs / 8.0 + vg); return u * std::sqrt (u) / 14328.9; }
     double grid (double w, double& current) const                       // past 0 volts the grid conducts and leans on whatever drives it
     {

@@ -154,7 +154,7 @@ public:
     }
     double process (double x)
     {
-        if (! idle0) { if (--slowCount <= 0) { slowCount = slowEvery; lfo.run(); d1 = (lfo.e1 - s1) / slowEvery; d2 = (lfo.e2 - s2) / slowEvery; sway = (s1 - s2) / (0.42 * rail[model]) - 1.0; } s1 += d1; s2 += d2; }
+        if (! idle0) { if (--slowCount <= 0) turn(); s1 += d1; s2 += d2; }
         double none = 0.0, ig = 0.0; const bool small = model == Inglewood57;
         const double g1 = classicinglewoodamp::gridVolts (first.dev, x, 23.5e3, first.k.volts + lift1, none); a.listen(); const double i1 = first.run (g1 - lift1, a.openDrive (0.0, into) - lift1, a.driveOhms());
         const double g2 = classicinglewoodamp::gridVolts (second.dev, a.tapVolts (-i1, 0.0), a.tapOhms(), second.k.volts + lift2, ig); into = -ig; a.finish (-i1, 0.0, into);
@@ -164,7 +164,7 @@ public:
         if (small)                                                            // the inverter's grid hangs from its own cathode through 10 megohms
         {
             const double open = w - charge, k = split.i * 100.0e3, v = classicinglewoodamp::gridVolts (split.dev, open, 10.0e3, k, ig); if (idle0) charge = w - k - lean; else charge += dt / 470.0e-12 * ((v - k) / 10.0e6 + ig);
-            split.run (v, 300.0, 100.0e3); heat = std::max (heat, (std::abs (v - k - rest) / 1.5)); out = 200.0e3 * (split.i - still);
+            split.run (v, 300.0, 100.0e3); heat = std::max (heat, (std::abs (v - k - seat) / 1.5)); out = 200.0e3 * (split.i - still);
         }
         else
         {
@@ -178,8 +178,10 @@ public:
     }
     struct Idle { double plate1, cathode1, plate2, cathode2, plate3, cathode3, plate4, cathode4, plate5, cathode5, plate6, cathode6, modPlate, modCathode, modGrid, oscPlate; };
     Idle idle() const { return { supply1 - 270.0e3 * first.i, first.k.volts + lift1, second2 - load2 * second.i, second.k.volts + lift2, one.P, one.K, two.P, two.K, rail[model] - 470.0e3 * third.i, third.k.volts + lift3, rail[model] - 100.0e3 * split.i, 100.0e3 * split.i, lfo.at (Sway::mp), lfo.at (Sway::mk), lfo.at (Sway::mg), lfo.at (Sway::plate) }; }
+    void rest (int n) { while (n > 0) { const int go = std::min (n, std::max (1, slowCount - 1)); s1 += go * d1; s2 += go * d2; slowCount -= go; n -= go; if (slowCount <= 1) { turn(); ++slowCount; } } }       // the vibrato keeps swaying while no one plays
     Sway lfo;
 private:
+    void turn() { slowCount = slowEvery; lfo.run(); d1 = (lfo.e1 - s1) / slowEvery; d2 = (lfo.e2 - s2) / slowEvery; sway = (s1 - s2) / (0.42 * rail[model]) - 1.0; }
     static double weigh (const classicinglewoodamp::Device& d, double gain) { return d.stray + d.miller * (gain + 1.0); }
     void rebuild()
     {
@@ -221,10 +223,10 @@ private:
         idle0 = true; drift = 0.0; solve (0.0); for (int i = 0; i < 400; ++i) { process (0.0); if (model == Inglewood57 && i < 300) { supply1 += 0.2 * (rail[0] - 540.0e3 * first.i - supply1); buildTone(); a.solve (0.0); } }
         idle0 = false; buildTone(); solve (dt); a.startRunning(); c.startRunning(); for (auto* s : { &first, &second, &third, &split }) s->k.startRunning(); one.startRunning(); two.startRunning();
         still = split.i; b1 = first.k.volts + lift1; b2 = second.k.volts + lift2; b3 = third.k.volts + lift3; heat = 0.0; slide = 0.0; drift = dt * 2.0 * classicinglewoodamp::pi * (model == Lubbock58 ? 17.0 : 34.0);
-        rest = lean;
+        seat = lean;
     }
     int model = Lubbock58, slowEvery = 32, slowCount = 0; Knobs now; bool idle0 = false;
-    double dt = 1.0 / 192000, into = 0, supply1 = 256, second2 = 256, load2 = 470.0e3, lift1 = 0, lift2 = 0, lift3 = 0, c1 = 0.01, charge = 0, rest = 0, lean = 0, still = 0, slide = 0, drift = 0, b1 = 1, b2 = 1, b3 = 1, s1 = 0, s2 = 0, d1 = 0, d2 = 0;
+    double dt = 1.0 / 192000, into = 0, supply1 = 256, second2 = 256, load2 = 470.0e3, lift1 = 0, lift2 = 0, lift3 = 0, c1 = 0.01, charge = 0, seat = 0, lean = 0, still = 0, slide = 0, drift = 0, b1 = 1, b2 = 1, b3 = 1, s1 = 0, s2 = 0, d1 = 0, d2 = 0;
     classicinglewoodamp::Net a, c; classicinglewoodamp::Stage first, second, third, split; Bridge one, two;
 };
 

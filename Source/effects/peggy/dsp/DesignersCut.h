@@ -24,9 +24,10 @@ public:
     {
         double none; const double ga = grid (driveA - blockA, none), gb = grid (driveB - blockB, none), half = 0.5 * turns; const double rest = openCurrent();
         double lo = -2.0 * top / turns, hi = -lo, v = std::clamp (was, lo, hi);
+        const peggyamp::Beam upper (ga, screen), lower (gb, screen);
         for (int n = 0; n < 40; ++n)
         {
-            const auto a = tube (top - v * half, ga), b = tube (top + v * half, gb); const double e = half * (a.i - b.i) - rest - load * v; (e > 0.0 ? lo : hi) = v;
+            const auto a = upper.plate (top - v * half), b = lower.plate (top + v * half); const double e = half * (a.i - b.i) - rest - load * v; (e > 0.0 ? lo : hi) = v;
             double next = v + e / (half * half * (a.dp + b.dp) + load); if (next < lo || next > hi) next = 0.5 * (lo + hi);
             const double moved = std::abs (next - v); v = next; if (moved < 1.0e-6) break;
         }
