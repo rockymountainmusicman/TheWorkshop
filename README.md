@@ -209,8 +209,8 @@ The program creates **Documents / The Workshop** the first time it runs. **Save 
 **Rigs** lists every `.wrig` in that folder for one-click loading, and **Folder** opens it in Explorer.
 
 ## Full page (standalone)
-The window has a maximise button between minimise and close (the **Full page** button in the header does the same). The
-layout scales to fit any window shape and is centred.
+The window has a maximize button in its upper right corner (the **Full page** button in the header does the same). Click it
+again to go back. The layout scales to fit any window shape and is centred, and the corner grip stops at the edges of the screen.
 
 ## NAM Input and Tuner
 * **NAM Input**: load a `.nam` file (button or drag and drop). Put it first in the chain. It works on one channel: the two

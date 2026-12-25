@@ -237,7 +237,6 @@ private:
     juce::Slider gateThr, gateHold, gateRel;
     juce::Label gateThrL, gateHoldL, gateRelL;
     GateLed gateLed;
-    bool maximiseReady = false;
     juce::ToggleButton bypassAll { "Bypass all" };
     juce::TextButton muteBtn { "Mute" };
     juce::Slider master, mix;
