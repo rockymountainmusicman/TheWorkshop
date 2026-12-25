@@ -49,3 +49,4 @@ Marlow73|Marlow 73|Marlow 73|{106A2E3C-799E-4F50-A088-74E570849F80}|a:uFx Audio/
 TheBricklayer|The Bricklayer|The Bricklayer|{6E010A51-6F60-4E0B-B356-4B0A07576C33}|||
 TheDirectLine|The Direct Line|The Direct Line|{3F433CF3-D76C-4D4E-BFA4-FEDD08592F92}|||
 TheContraption|The Contraption|The Contraption|{55662621-CFB6-4059-A4C8-3F8B11C21FDE}||d:Umberfield Audio/The Contraption|
+TheUmbrella|TheUmbrella|TheUmbrella|{5F640FAD-BB80-4E70-95F3-0AB63CB58CCE}|a:uFx Audio/TheUmbrella|d:TheUmbrella|

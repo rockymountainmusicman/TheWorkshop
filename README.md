@@ -14,7 +14,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | The Unicycle | Dual-channel op-amp overdrive |
 | Impy | One-knob MOSFET booster, up to about 37 dB, with a hardwired mode, pickup loading and loudness match |
 | Octave Fuzz | Octave-up fuzz with a full-wave rectifier |
-| The Unicorn | Clean-blend transparent overdrive |
+| The Unicorn | Clean-blend transparent overdrive with a choice of clipping diodes (germanium, silicon and others), one for each half of the wave |
 | The Black and Blue | Both versions of a classic studio FET limiter, The Black and The Blue, plus the optical circuit it had when it was called uF76; rigs made with uF76 open on that one and sound as before |
 | The Steward | VU meter with automatic gain staging and a limiter |
 | The Sculptor | IR loader: mono, stereo or left / right pairs, whole folders of IRs, Start / Length / Size (the time of the IR), attack / decay / gate shaping and a passive-style EQ; the IR is saved inside rigs, sessions and presets |
