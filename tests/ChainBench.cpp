@@ -5,6 +5,8 @@
 //   WorkshopChainBench --panels [DIR]  checks that every effect's panel shows in the window (needs a screen); pictures into DIR
 //   WorkshopChainBench --rest DIR      each effect's output around a 100 s silence, to check that resting is not heard
 //   WorkshopChainBench --effects DIR   each effect's output by itself, to compare two builds
+//   WorkshopChainBench --state [SECONDS]   plays a chain while its settings are read, as a host's undo and auto save do; fails if a block
+//                                      came out without its effects
 //   WorkshopChainBench --render DIR    writes the output of a set of rigs as raw floats; compare two builds with cmp
 #include "PluginProcessor.h"
 #include <chrono>
@@ -12,6 +14,7 @@
 #include <ctime>
 #include <random>
 #include <set>
+#include <thread>
 
 namespace
 {
@@ -213,6 +216,52 @@ int main (int argc, char** argv)
         p->prepareToPlay (kRate, block);
         line (effectInfo (t).name, cost (*p, audio, block, argc > 3 ? juce::String (argv[3]).getDoubleValue() : 3.0), block);
         return 0;
+    }
+
+    if (argc > 1 && juce::String (argv[1]) == "--state")
+    {
+        const double seconds = argc > 2 ? juce::String (argv[2]).getDoubleValue() : 10.0;
+        int skippedInAll = 0;
+        for (const bool flatOut : { false, true })        // at the interface's pace, then block after block to look harder
+        {
+            WorkshopProcessor w;
+            w.setPlayConfigDetails (2, 2, kRate, block);
+            for (auto* id : { "king", "bulbs", "magvibe", "uf76", "steward" }) add (w, 0, id);
+            w.prepareToPlay (kRate, block);
+            std::atomic<bool> stop { false };
+            std::atomic<int> blocks { 0 }, skipped { 0 };
+            std::thread player ([&]
+            {
+                juce::MidiBuffer midi;
+                juce::AudioBuffer<float> b (2, block);
+                const auto from = std::chrono::steady_clock::now();
+                for (int k = 0; ! stop; ++k)
+                {
+                    const int at = (k * block) % (audio.getNumSamples() - block);
+                    for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, audio, c, at, block);
+                    w.processBlock (b, midi);
+                    ++blocks;
+                    if (std::memcmp (b.getReadPointer (0), audio.getReadPointer (0, at), sizeof (float) * (size_t) block) == 0) ++skipped;
+                    if (! flatOut) std::this_thread::sleep_until (from + std::chrono::duration<double> ((k + 1) * block / kRate));
+                }
+            });
+            double worst = 0, sum = 0; int reads = 0;
+            for (const auto from = juce::Time::getMillisecondCounterHiRes(); juce::Time::getMillisecondCounterHiRes() - from < seconds * 1000.0; ++reads)
+            {
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                juce::MemoryBlock state;
+                w.getStateInformation (state);
+                const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+                worst = juce::jmax (worst, ms); sum += ms;
+                juce::Thread::sleep (100);                // Modular DAW looks for something to undo about this often
+            }
+            stop = true;
+            player.join();
+            std::printf ("%s: %d blocks, %d without their effects; %d reads of the settings, average %.2f ms, worst %.2f ms\n",
+                         flatOut ? "flat out " : "real time", blocks.load(), skipped.load(), reads, sum / juce::jmax (1, reads), worst);
+            skippedInAll += skipped.load();
+        }
+        return skippedInAll == 0 ? 0 : 1;
     }
 
     if (argc > 1 && juce::String (argv[1]) == "--panels")

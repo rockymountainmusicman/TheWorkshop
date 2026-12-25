@@ -107,7 +107,7 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dryWrite = 0;
 
     {
-        const juce::ScopedLock sl (lock);
+        const juce::ScopedLock el (editLock), sl (lock);
         scratch.setSize (2, block, false, true, false);
         laneBuffers.setSize (2 * wslane::kNumLanes, block, false, true, false);
         for (int i = 0; i < wslane::kNumLanes; ++i) laneMemory[(size_t) i].prepare();
@@ -138,7 +138,7 @@ int WorkshopProcessor::chainLatency (int chain, bool activeOnly) const
 
 namespace
 {
-    // what the lanes hold, for wslane::plan (lock held)
+    // what the lanes hold, for wslane::plan (either lock held)
     template <typename Slots, typename Lanes, typename LatencyFn>
     void laneStates (const Slots& slots, const Lanes& lanes, LatencyFn&& latency, wslane::LaneState* out)
     {
@@ -158,7 +158,7 @@ void WorkshopProcessor::updateLatency()
 {
     int total = 0;
     {
-        const juce::ScopedLock sl (lock);
+        const juce::ScopedLock sl (editLock);
         wslane::LaneState st[wslane::kNumLanes];
         laneStates (slots, lanes, [this] (int c, bool a) { return chainLatency (c, a); }, st);
         wslane::Mix mix[wslane::kNumLanes];
@@ -619,7 +619,7 @@ int WorkshopProcessor::addEffect (int chain, EffectType t)
 
     int index;
     {
-        const juce::ScopedLock sl (lock);
+        const juce::ScopedLock el (editLock), sl (lock);
         slots[chain].push_back (std::move (s));
         index = (int) slots[chain].size() - 1;
     }
@@ -655,7 +655,7 @@ void WorkshopProcessor::addVst3 (int chain, const juce::PluginDescription& d, st
 
             int index;
             {
-                const juce::ScopedLock sl (lock);
+                const juce::ScopedLock el (editLock), sl (lock);
                 slots[chain].push_back (std::move (s));
                 index = (int) slots[chain].size() - 1;
             }
@@ -680,7 +680,7 @@ void WorkshopProcessor::removeSlot (int chain, int index)
 {
     std::unique_ptr<Slot> dead;
     {
-        const juce::ScopedLock sl (lock);
+        const juce::ScopedLock el (editLock), sl (lock);
         if (! juce::isPositiveAndBelow (chain, kNumChains) || ! juce::isPositiveAndBelow (index, (int) slots[chain].size())) return;
         dead = std::move (slots[chain][(size_t) index]);
         slots[chain].erase (slots[chain].begin() + index);
@@ -693,7 +693,7 @@ void WorkshopProcessor::removeSlot (int chain, int index)
 void WorkshopProcessor::moveSlot (int chain, int from, int to)
 {
     {
-        const juce::ScopedLock sl (lock);
+        const juce::ScopedLock el (editLock), sl (lock);
         if (! juce::isPositiveAndBelow (chain, kNumChains)) return;
         auto& v = slots[chain];
         const int n = (int) v.size();
@@ -714,7 +714,7 @@ bool WorkshopProcessor::moveSlotTo (int fromChain, int from, int toChain, int to
         return true;
     }
     {
-        const juce::ScopedLock sl (lock);
+        const juce::ScopedLock el (editLock), sl (lock);
         if (! juce::isPositiveAndBelow (fromChain, kNumChains) || ! juce::isPositiveAndBelow (toChain, kNumChains)) return false;
         auto& src = slots[fromChain];
         auto& dst = slots[toChain];
@@ -771,7 +771,7 @@ void WorkshopProcessor::copySlotTo (int fromChain, int from, int toChain, std::f
     s->alignMs = alignMs;
     int index;
     {
-        const juce::ScopedLock sl (lock);
+        const juce::ScopedLock el (editLock), sl (lock);
         slots[toChain].push_back (std::move (s));
         index = (int) slots[toChain].size() - 1;
     }
@@ -809,13 +809,13 @@ void WorkshopProcessor::setSlotPan (int chain, int index, float pan)
 
 int WorkshopProcessor::getNumSlots (int chain) const
 {
-    const juce::ScopedLock sl (lock);
+    const juce::ScopedLock sl (editLock);
     return juce::isPositiveAndBelow (chain, kNumChains) ? (int) slots[chain].size() : 0;
 }
 
 WorkshopProcessor::Slot* WorkshopProcessor::getSlot (int chain, int index) const
 {
-    const juce::ScopedLock sl (lock);
+    const juce::ScopedLock sl (editLock);
     if (! juce::isPositiveAndBelow (chain, kNumChains)) return nullptr;
     return juce::isPositiveAndBelow (index, (int) slots[chain].size()) ? slots[chain][(size_t) index].get() : nullptr;
 }
@@ -1001,7 +1001,7 @@ std::unique_ptr<juce::XmlElement> WorkshopProcessor::buildStateXml (bool forRigF
     }
 
     juce::StringArray embedded;
-    const juce::ScopedLock sl (lock);
+    const juce::ScopedLock sl (editLock);
     for (int c = 0; c < kNumChains; ++c)
         for (auto& s : slots[c])
         {
@@ -1116,7 +1116,7 @@ void WorkshopProcessor::handleAsyncUpdate()
 
     std::vector<std::unique_ptr<Slot>> old[kNumChains];
     {
-        const juce::ScopedLock sl (lock);
+        const juce::ScopedLock el (editLock), sl (lock);
         for (int c = 0; c < kNumChains; ++c) { old[c].swap (slots[c]); slots[c].swap (fresh[c]); }
     }
     for (auto& o : old) o.clear();
@@ -1190,7 +1190,7 @@ bool WorkshopProcessor::loadRigFile (const juce::File& f)
 
 wslane::Plan WorkshopProcessor::currentPlan() const
 {
-    const juce::ScopedLock sl (lock);
+    const juce::ScopedLock sl (editLock);
     wslane::LaneState st[wslane::kNumLanes];
     laneStates (slots, lanes, [this] (int c, bool a) { return chainLatency (c, a); }, st);
     wslane::Mix mix[wslane::kNumLanes];
@@ -1279,7 +1279,7 @@ bool WorkshopProcessor::loadPatchFile (const juce::File& f)
 
 juce::String WorkshopProcessor::chainSummary (int chain) const
 {
-    const juce::ScopedLock sl (lock);
+    const juce::ScopedLock sl (editLock);
     if (! juce::isPositiveAndBelow (chain, kNumChains)) return {};
     juce::StringArray names;
     for (auto& s : slots[chain]) names.add (s->name() + (s->bypass.load() ? " (off)" : ""));

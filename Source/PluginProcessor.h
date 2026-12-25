@@ -193,7 +193,11 @@ private:
     void dropPlugin (const juce::PluginDescription&);
     void savePluginList();
 
-    mutable juce::CriticalSection lock;
+    // Two locks, so reading never holds up the sound. The audio thread only tries 'lock', and passes a block through
+    // without its effects when it is taken; so 'lock' is held only for the moment a chain changes. Everything else that
+    // looks at the chains (a host reading the settings many times a second, the editor) takes 'editLock'. To change a
+    // chain take both, editLock first.
+    mutable juce::CriticalSection editLock, lock;
     std::vector<std::unique_ptr<Slot>> slots[kNumChains];
 
     juce::CriticalSection pendingLock;
@@ -212,7 +216,7 @@ private:
     std::unique_ptr<wslane::LaneMemory[]> laneMemory { new wslane::LaneMemory[wslane::kNumLanes] };
     wslane::AlignDelay busAlignL, busAlignR;      // keeps the latency the same when bus effects are bypassed or the bus is off
     void runChain (int chain, juce::AudioBuffer<float>&, juce::AudioPlayHead*);
-    int chainLatency (int chain, bool activeOnly) const;   // call with the lock held
+    int chainLatency (int chain, bool activeOnly) const;   // call with either lock held
     juce::SmoothedValue<float> masterSm;
 
     // output Mix: the dry signal (after input select and the gate), delayed by the plugin's reported latency so it lines up
