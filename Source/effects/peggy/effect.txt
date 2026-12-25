@@ -1,0 +1,7 @@
+id: peggy
+class: PeggyProcessor
+name: Peggy
+category: Preamps and tuner
+order: 350
+blurb: Three New York and New Jersey amps, for guitar and bass
+data: PeggyData

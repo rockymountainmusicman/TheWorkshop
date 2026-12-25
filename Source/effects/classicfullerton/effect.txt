@@ -1,0 +1,7 @@
+id: classicfullerton
+class: FullertonProcessor
+name: Classic Fullerton
+category: Preamps and tuner
+order: 320
+blurb: Eight American amps, 1946 to 1965, tweed and black panel
+data: FullertonData

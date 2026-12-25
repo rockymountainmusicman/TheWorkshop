@@ -1,0 +1,7 @@
+id: classicinglewood
+class: InglewoodProcessor
+name: Classic Inglewood
+category: Preamps and tuner
+order: 360
+blurb: Three California amps with true pitch vibrato
+data: InglewoodData

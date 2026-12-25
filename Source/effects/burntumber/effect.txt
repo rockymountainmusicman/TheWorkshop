@@ -1,0 +1,7 @@
+id: burntumber
+class: BurntUmberProcessor
+name: Burnt Umber
+category: Drive pedals
+order: 400
+blurb: Mid-forward overdrive
+data: PedalFonts

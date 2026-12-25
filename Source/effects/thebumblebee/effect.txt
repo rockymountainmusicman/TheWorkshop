@@ -1,0 +1,7 @@
+id: thebumblebee
+class: BumblebeeProcessor
+name: The Bumblebee
+category: Preamps and tuner
+order: 380
+blurb: Three hand-built California amps, singing or big and clean
+data: BumblebeeData

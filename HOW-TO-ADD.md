@@ -8,6 +8,9 @@ It copies the plugin into `Source/effects/<id>` with a small `effect.txt` (id, c
 in signal order and listed in `Source/EffectFactory.h`; without one the effect goes under *Other*. The build
 looks for those files, so the effect is in the **Add effect** menu after the next build. There is no list to edit. Commit the new folder.
 
+- **Several plugins in one repository** (UmberfieldPedals): name the plugin's folder and the folder they share, as in
+  `--source umber --shared common --id burntumber`. In UmberfieldPreamps each plugin has its own folder with a CMakeLists.txt, so
+  give that folder as the repository.
 - **Updating** an effect that was added this way: run the same command again, without `--blurb`. Make changes in the plugin's own
   repository, because this overwrites the copy here.
 - **The plugin's tests** in its `tests` folder come along when they don't need JUCE, and run with the others.

@@ -1,0 +1,7 @@
+id: theusher
+class: TheUsherProcessor
+name: The Usher
+category: Drive pedals
+order: 390
+blurb: Two-stage blues overdrive
+data: PedalFonts

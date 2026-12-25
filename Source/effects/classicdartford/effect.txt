@@ -1,0 +1,7 @@
+id: classicdartford
+class: DartfordProcessor
+name: Classic Dartford
+category: Preamps and tuner
+order: 330
+blurb: The British 30 watt chime amp of 1964
+data: DartfordData

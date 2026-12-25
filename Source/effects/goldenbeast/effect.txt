@@ -1,0 +1,7 @@
+id: goldenbeast
+class: GoldenBeastProcessor
+name: Golden Beast
+category: Preamps and tuner
+order: 340
+blurb: Three British stage amps, 1964 to 1982
+data: GoldenBeastData

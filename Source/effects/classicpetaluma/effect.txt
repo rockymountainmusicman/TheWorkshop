@@ -1,0 +1,7 @@
+id: classicpetaluma
+class: PetalumaProcessor
+name: Classic Petaluma
+category: Preamps and tuner
+order: 370
+blurb: Two many-voiced California amps with a five-band EQ
+data: PetalumaData

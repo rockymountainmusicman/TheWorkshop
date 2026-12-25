@@ -1,0 +1,7 @@
+id: theulysses
+class: TheUlyssesProcessor
+name: The Ulysses
+category: Drive pedals
+order: 410
+blurb: Hard distortion
+data: PedalFonts

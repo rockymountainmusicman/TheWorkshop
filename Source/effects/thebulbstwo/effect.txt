@@ -1,0 +1,7 @@
+id: thebulbstwo
+class: BulbsTwoProcessor
+name: The Bulbs Two
+category: Power tubes
+order: 420
+blurb: Tube saturator with six more tubes
+data: BulbsTwoFonts

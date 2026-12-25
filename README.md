@@ -1,6 +1,6 @@
 # The Workshop
 
-One program with thirty effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
+One program with forty-three effects, each with its own controls and window, in four parallel lanes and a stereo bus that you can route
 any way you like with **TheVirtualPatchbay**. Standalone app and VST3 (stereo out;
 mono in is copied to both sides). The effects run inside the program, so there is no plugin hosting overhead.
 
@@ -41,6 +41,17 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | PreAmble | Eleven microphone preamps in one: valve, transistor and transformer models from clean to pushed, each with its own panel |
 | Sand Plate | Tremolo and phase in space: the sound shakes a brass plate in 24 slices and two travelling horns, one for each ear, hear it; free or tempo synced |
 | The Bricklayer | True-peak brick wall limiter for the end of the chain: ceiling, release, Clean / Punch / Thick, loudness match, and a display that says how hard it is working |
+| Classic Fullerton | Eight American amp preamps, 1946 to 1965, tweed and black panel, with a tube or transistor heart |
+| Classic Dartford | The preamp of the British 30 watt chime amp of 1964: Normal, Top Boost or both |
+| Golden Beast | Three British stage amp preamps, 1964 to 1982 |
+| Peggy | Three New York and New Jersey amp preamps, 1961 to 1968, for guitar and bass |
+| Classic Inglewood | Three California amp preamps with true pitch vibrato, 1957 to 1959, one of them in stereo |
+| Classic Petaluma | Two many-voiced California amp preamps, 1990 and 2007, with a five-band equalizer and a 5 or 50 watt power switch |
+| The Bumblebee | Three hand-built California amp preamps, 1976 to 1997, with a 50 or 100 watt power switch |
+| The Usher | Two-stage blues overdrive |
+| Burnt Umber | Mid-forward overdrive that keeps the clean guitar underneath |
+| The Ulysses | Hard distortion with silicon, germanium or LED clipping |
+| The Bulbs Two | Tube saturator with six more tubes: 12AY7, 6SL7, EF86, EL84, 6L6 and 6550 |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to
