@@ -82,6 +82,23 @@ int main()
     double lo = 1e9, hi = 0; for (size_t t = N / 2; t + 2400 < N; t += 2400) { const double r = rms (sum, t, t + 2400); lo = std::min (lo, r); hi = std::max (hi, r); }
     check (hi > 0.2, "mono sum keeps level", hi);
 
+    // the longest delays are true at every sample rate: with no detune each voice is a single clean copy of an impulse, at the right time
+    for (double sr : { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 })
+    {
+        Voice v; v.prepare (sr);
+        const double want = std::floor (0.040 * sr * 1.25 + 4.0);
+        // the sweep position decides which part of the buffer is read, so step it to just short of the far end first
+        v.process (0.0f, 1.0 - 0.98 * 0.050 * sr, want);
+        const int farTap = (int) std::lround (want + 0.98 * 0.050 * sr), nearTap = (int) std::lround (want + 0.48 * 0.050 * sr);
+        double stray = 0, tap = 0;
+        for (int i = 0; i < (int) (0.3 * sr); ++i)
+        {
+            const double y = v.process (i == 0 ? 1.0f : 0.0f, 1.0, want);
+            if (std::abs (i - farTap) <= 3 || std::abs (i - nearTap) <= 3) tap += y; else stray = std::max (stray, std::abs (y));
+        }
+        check (stray < 1e-6 && std::abs (tap - 1.0) < 0.01, "longest delay is in the right place", sr);
+    }
+
     std::printf (fails ? "FAILED\n" : "All DSP checks passed\n");
     return fails;
 }

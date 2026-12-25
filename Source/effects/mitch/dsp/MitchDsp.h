@@ -30,7 +30,7 @@ public:
     {
         fs = sampleRate;
         windowSamples = 0.050 * fs;                                    // 50 ms sweep window
-        const int size = (int) std::ceil (0.040 * fs + windowSamples * 1.0 + 16.0);
+        const int size = (int) std::ceil (0.050 * fs + windowSamples + 16.0);   // 40 ms, and 25 % more on the right voice
         int n = 1; while (n < size + 8) n <<= 1;
         buf.assign ((size_t) n, 0.0f);
         mask = n - 1;
