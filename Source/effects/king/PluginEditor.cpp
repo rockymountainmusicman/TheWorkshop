@@ -119,8 +119,8 @@ void TheKingEditor::paint (juce::Graphics& g)
 
     auto header = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (20).removeFromTop (44);
     g.setColour (gold);
-    g.setFont (juce::FontOptions (30.0f, juce::Font::bold));
-    g.drawText ("THE UNICYCLE", header.removeFromLeft (300), juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (26.0f, juce::Font::bold));
+    g.drawText ("THE UNICYCLE", header.removeFromLeft (220), juce::Justification::centredLeft);
 
     for (const auto& r : panels)
     {
@@ -143,7 +143,7 @@ void TheKingEditor::layout()
 {
     auto area = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (20);
     auto header = area.removeFromTop (44);
-    presets->setBounds (header.removeFromRight (390).withSizeKeepingCentre (390, 28));
+    presets->setBounds (header.removeFromRight (360).withSizeKeepingCentre (360, 28));
     area.removeFromTop (8);
 
     for (int i = 0; i < 2; ++i)
