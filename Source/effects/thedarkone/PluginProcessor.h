@@ -4,7 +4,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include "dsp/DarkDsp.h"
 
-// TheDarkOne: two-stage mastering compressor (optical, then discrete VCA) with Nickel / Iron / Steel output transformers.
+// The Dual (was TheDarkOne): two-stage mastering compressor (optical, then discrete VCA) with Nickel / Iron / Steel output transformers.
 class TheDarkOneProcessor : public juce::AudioProcessor
 {
 public:
@@ -19,7 +19,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "TheDarkOne"; }
+    const juce::String getName() const override { return "The Dual"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }

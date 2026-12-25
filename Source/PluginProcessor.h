@@ -75,7 +75,7 @@ public:
     bool savePatchFile (const juce::File&) const;           // the lanes' routing and mix, without the effects
     bool loadPatchFile (const juce::File&);
     void laneSettingsChanged() { updateLatency(); sendChangeMessage(); }   // after the editor changes a lane's source or out
-    juce::String chainSummary (int chain) const;            // "NAM > IR > TheDarkOne"
+    juce::String chainSummary (int chain) const;            // "NAM > IR > The Dual"
     static constexpr int kLoadTimeoutMs = 60000;
 
     struct Slot

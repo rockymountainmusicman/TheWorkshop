@@ -94,6 +94,7 @@ TheDarkOneEditor::TheDarkOneEditor (TheDarkOneProcessor& p)
 
         for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
 
+        // your own presets stay in the folder they were in before the new name
         presets = std::make_unique<ufx::PresetBar> (processor, "TheDarkOne", factory, [this] (int i) { processor.applyPreset (i); });
 
         content.addAndMakeVisible (*presets);
@@ -163,7 +164,7 @@ void TheDarkOneEditor::paint (juce::Graphics& g)
 
     g.setColour (gold);
     g.setFont (juce::FontOptions (30.0f, juce::Font::bold));
-    g.drawText ("TheDarkOne", 30, 18, 260, 40, juce::Justification::centredLeft);
+    g.drawText ("The Dual", 30, 18, 260, 40, juce::Justification::centredLeft);
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (12.0f));
     g.drawFittedText ("Optical + discrete mastering compressor, Nickel / Iron / Steel", 250, 18, baseW - 515 - 250, 40, juce::Justification::centredLeft, 2, 1.0f);

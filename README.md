@@ -27,7 +27,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | TheMitch | Micro pitch-shift doubler: left voice up, right voice down, with short delays, width, mix and tone |
 | TheG7 | 7-band graphic EQ modelled on a vintage guitar pedal layout: 100 Hz to 6.4 kHz and Level, +/-15, with a live curve |
 | The80s | 1986-style digital multi-effect: 30 programs (reverbs, early reflections, delays, flange, chorus, phasing, symphonic, gates, compressor, pitch change, freeze, pans, delay vibrato, parametric EQ), memories, and the 31.25 kHz / 16-bit converter sound |
-| TheDarkOne | Two-stage mastering compressor: optical (2:1, two-stage release) then discrete VCA, into Nickel / Iron / Steel transformer models; stereo or dual mono, sidechain HPF, mix |
+| The Dual | Two-stage mastering compressor: optical (2:1, two-stage release) then discrete VCA, into Nickel / Iron / Steel transformer models; stereo or dual mono, sidechain HPF, mix |
 | ThePacer | Seven panning machines after the history of moving sound: rotation table (beam, Doppler), space desk (gestures), quad joystick, pedal pan with phaser, opto, VCA LFO, triggered clamp pan; tempo sync, dance, retrigger |
 | TheCommander | FET compander: a fast FET-style compressor (attack 20 us to 0.8 ms, ratios 2:1 to 20:1 and ALL) and a downward expander, as Compress, Expand or Compand; colour, sidechain HPF, mix, stereo link |
 | Oxyde | Vintage tape machine: five machine styles (Swiss Studio, Swiss Compact, Japanese Deck, Japanese Hi-Fi, American Broadcast) at 3.75, 7.5, 15 or 30 ips; drive, bias, head bump, wow, flutter, hiss, auto gain, mix |
@@ -170,7 +170,7 @@ lane ever reaches another lane unless you patch it there**. The lanes are mixed,
 * **Configurations** (patchbay menu): *Parallel*, *Series A > B > C > D*, *L / R captures* (A = left input played left, B = right input
   played right), *L / R rigs in series*, *Wide double*, *Split after A*, *Wet / dry*, *Dry + effect sends*, *Split A > B + C > D* (input 1 into A,
   A split into B and C post-fader at L64 / R64, both summed into D, D to the mix: for example A = Tuner, The Unicycle, NAM; D = The80s,
-  MagVibe, TheWyde; bus = TheDarkOne, The Steward). **Save this routing...**
+  MagVibe, TheWyde; bus = The Dual, The Steward). **Save this routing...**
   keeps your own in `AppData/Roaming/The Workshop/Patchbay` (*.wpatch*: the lanes' routing and mix, not the effects). The routing is
   also saved with every rig and session.
 * **Delay compensation** is automatic: every heard lane is lined up with the most latent path to the mix (a lane fed from another
