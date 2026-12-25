@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(TheWorkshop VERSION 0.1.0 LANGUAGES C CXX)
+# Raise this number with every installer: the Smart Installer keeps the newest version by it.
+project(TheWorkshop VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)   # the NAM core needs C++20
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -92,6 +93,9 @@ target_link_libraries(TheWorkshopPackInstaller PRIVATE
 
 # keep the helpers next to the standalone app, where the app looks for them first
 if(TARGET TheWorkshop_Standalone)
+    # the program's window: maximize button, and a corner grip that stops at the edges of the screen
+    target_sources(TheWorkshop_Standalone PRIVATE Source/StandaloneApp.cpp)
+    target_compile_definitions(TheWorkshop_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
     add_dependencies(TheWorkshop_Standalone TheWorkshopScanner TheWorkshopPackInstaller)
     add_custom_command(TARGET TheWorkshop_Standalone POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:TheWorkshopScanner> $<TARGET_FILE_DIR:TheWorkshop_Standalone>)

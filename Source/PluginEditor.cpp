@@ -489,8 +489,6 @@ juce::AffineTransform WorkshopEditor::contentTransform() const
 
 void WorkshopEditor::timerCallback()
 {
-    if (! maximiseReady && juce::JUCEApplicationBase::isStandaloneApp())
-        maximiseReady = enableMaximiseButton (*this);
     for (auto& w : pluginWindows) w.second->followOwner();
     gateLed.set (processor.gateIsOpen.load() && gateOn.getToggleState());
     updateStatus();
