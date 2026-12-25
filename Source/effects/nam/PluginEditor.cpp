@@ -26,6 +26,7 @@ void NamFxEditor::fit()
 juce::RangedAudioParameter* NamFxEditor::param (int id) const
 {
     static constexpr const char* ids[] = { "ingain", "outgain", "eqplace", "prebass", "premid", "pretreble", "postbass", "postmid", "posttreble", "match" };
+    if (id == version) return processor.apvts.getParameter ("version");
     return juce::isPositiveAndBelow (id, juce::numElementsInArray (ids)) ? processor.apvts.getParameter (ids[id]) : nullptr;
 }
 

@@ -31,6 +31,8 @@ private:
     void clear() override            { failed = {}; processor.clearModel(); }
     bool hasMatch() const override   { return true; }
     bool isMatching() const override { return processor.isMatching(); }
+    bool hasVersions() const override { return true; }
+    juce::String versionNote() const override { return processor.versionNote(); }
     float takeInPeak() override      { return processor.inPeak.exchange (0.0f); }
     float takeOutPeak() override     { return processor.outPeak.exchange (0.0f); }
 

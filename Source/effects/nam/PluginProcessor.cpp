@@ -1,9 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-#include <filesystem>
-#include <NAM/dsp.h>
-#include <NAM/get_dsp.h>
 #include <NAM/container.h>
 #include <NAM/wavenet/model.h>
 #include <NAM/lstm.h>
@@ -41,6 +38,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout NamFxProcessor::createLayout
     l.add (tone ("postmid",    "After: Middle"));
     l.add (tone ("posttreble", "After: Treble"));
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "match", 1 }, "Match Level", false));
+    l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "version", 1 }, "Version", juce::StringArray { "Full", "Light", "Coded" }, 0,
+                                                         juce::AudioParameterChoiceAttributes().withAutomatable (false)));
     return l;
 }
 
@@ -51,7 +50,7 @@ NamFxProcessor::NamFxProcessor()
       apvts (*this, nullptr, "STATE", createLayout())
 {
     auto raw = [this] (const char* id) { return apvts.getRawParameterValue (id); };
-    inGain = raw ("ingain"); outGain = raw ("outgain"); eqPlace = raw ("eqplace"); matchOn = raw ("match");
+    inGain = raw ("ingain"); outGain = raw ("outgain"); eqPlace = raw ("eqplace"); matchOn = raw ("match"); version = raw ("version");
     preKnobs  = { raw ("prebass"),  raw ("premid"),  raw ("pretreble") };
     postKnobs = { raw ("postbass"), raw ("postmid"), raw ("posttreble") };
 
@@ -74,10 +73,10 @@ bool NamFxProcessor::isBusesLayoutSupported (const BusesLayout& l) const
     return (out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono()) && in == out;
 }
 
-std::shared_ptr<nam::DSP> NamFxProcessor::getModel()
+std::shared_ptr<NamFxProcessor::Model> NamFxProcessor::getModel()
 {
     const juce::SpinLock::ScopedTryLockType tl (modelLock);
-    return tl.isLocked() ? model : std::shared_ptr<nam::DSP>();
+    return tl.isLocked() ? model : std::shared_ptr<Model>();
 }
 
 baxandall::Settings NamFxProcessor::read (const Knobs& k, bool on)
@@ -106,9 +105,9 @@ void NamFxProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     matchSm.reset (sampleRate, 0.2);
     matchSm.setCurrentAndTargetValue (matchOn->load() > 0.5f ? juce::Decibels::decibelsToGain (matchDb.load()) : 1.0f);
 
-    std::shared_ptr<nam::DSP> m;
+    std::shared_ptr<Model> m;
     { const juce::SpinLock::ScopedLockType sl (modelLock); m = model; }
-    if (m != nullptr) m->Reset (sampleRate, maxBlock);
+    if (m != nullptr) { m->want ((int) version->load()); m->Reset (sampleRate, maxBlock); }
 }
 
 // Starts listening when Match Level is switched on, and again when something changes how loud the amp is. A session that was
@@ -137,6 +136,7 @@ void NamFxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     auto m = getModel();
     if (m == nullptr) return;                                  // no model loaded: the signal passes through unchanged
 
+    m->want ((int) version->load());
     inSm.setTargetValue (juce::Decibels::decibelsToGain (inGain->load()));
     outSm.setTargetValue (juce::Decibels::decibelsToGain (outGain->load()));
 
@@ -193,20 +193,19 @@ void NamFxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 }
 
 //==============================================================================
-bool NamFxProcessor::loadModel (const juce::File& f, juce::String& error)
+bool NamFxProcessor::loadModel (const juce::File& f, juce::String& error) { return loadModel (f, error, {}); }
+
+bool NamFxProcessor::loadModel (const juce::File& f, juce::String& error, const juce::String& savedCopies)
 {
     try
     {
-       #if JUCE_WINDOWS
-        const std::filesystem::path file (f.getFullPathName().toWideCharPointer());     // names with accents and the like
-       #else
-        const std::filesystem::path file (f.getFullPathName().toStdString());
-       #endif
-        std::unique_ptr<nam::DSP> dsp = nam::get_dsp (file);
+        auto dsp = lightnam::openCapture (f);
         if (dsp == nullptr) { error = "Could not read that file as a NAM model"; return false; }
-        dsp->Reset (sr, maxBlock);
-        std::shared_ptr<nam::DSP> fresh (std::move (dsp));
-        std::shared_ptr<nam::DSP> old;
+        auto fresh = std::make_shared<Model> (std::move (dsp));
+        versions.loaded (fresh, f, savedCopies);                 // copies that are there already play from the start
+        fresh->want ((int) version->load());
+        fresh->Reset (sr, maxBlock);
+        std::shared_ptr<Model> old;
         {
             const juce::SpinLock::ScopedLockType sl (modelLock);
             old = model;
@@ -231,7 +230,8 @@ bool NamFxProcessor::loadModel (const juce::File& f, juce::String& error)
 
 void NamFxProcessor::clearModel()
 {
-    std::shared_ptr<nam::DSP> old;
+    versions.cleared();
+    std::shared_ptr<Model> old;
     { const juce::SpinLock::ScopedLockType sl (modelLock); old = model; model.reset(); }
     old.reset();
     { const juce::ScopedLock sl (infoLock); modelPath = {}; modelName = {}; status = {}; }
@@ -259,6 +259,8 @@ void NamFxProcessor::getStateInformation (juce::MemoryBlock& dest)
     { const juce::ScopedLock sl (infoLock); state.setProperty ("modelPath", modelPath, nullptr); }
     if (matchKnown.load()) state.setProperty ("matchDb", matchDb.load(), nullptr);
     else                   state.removeProperty ("matchDb", nullptr);
+    if (const auto copies = versions.saved(); copies.isNotEmpty()) state.setProperty ("lightCopies", copies, nullptr);
+    else                                                           state.removeProperty ("lightCopies", nullptr);
     state.setProperty ("levelsFolded", levelsFolded, nullptr);
     state.setProperty ("eqFolded", eqFolded, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
@@ -287,7 +289,7 @@ void NamFxProcessor::setStateInformation (const void* data, int size)
                 { const juce::ScopedLock sl (infoLock); status = "Model file not found: " + path; }
                 sendChangeMessage();
             }
-            else if (! loadModel (f, err))
+            else if (! loadModel (f, err, apvts.state.getProperty ("lightCopies").toString()))
             {
                 { const juce::ScopedLock sl (infoLock); status = err; }
                 sendChangeMessage();

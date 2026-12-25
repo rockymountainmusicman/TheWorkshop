@@ -5,13 +5,12 @@
 #include "../../AssetUser.h"
 #include "dsp/Baxandall.h"
 #include "dsp/LevelMatch.h"
-
-namespace nam { class DSP; }
+#include "LightNam.h"
 
 // NAM Input: loads a Neural Amp Modeler capture (.nam) and plays your guitar through it. Mono model: the two sides are
 // summed, processed once, and sent to both sides. A Baxandall EQ (bass, middle, treble) can sit before the amp, after it, or
 // both, each place with its own knobs. With the EQ knobs at 0 and Match Level off the sound is exactly what it was before
-// they were added.
+// they were added. Version plays the full capture, or a light copy of it in our own code (LightNam.h).
 class NamFxProcessor : public juce::AudioProcessor,
                        public AssetUser,
                        public juce::ChangeBroadcaster
@@ -63,15 +62,18 @@ public:
     enum EqPlace { eqOff, eqBefore, eqAfter, eqBoth };
     bool isMatching() const { return matching.load(); }        // Match Level is still listening
     void matchAgain() { rematch = true; }
+    juce::String versionNote() const { return versions.note(); }
 
     // which sections are folded away on the panel (message thread; saved with the sound)
     bool levelsFolded = false, eqFolded = false;
 
 private:
-    std::shared_ptr<nam::DSP> getModel();
+    using Model = lightnam::VersionedNam;
+    std::shared_ptr<Model> getModel();
+    bool loadModel (const juce::File&, juce::String& error, const juce::String& savedCopies);
 
     juce::SpinLock modelLock;                 // guards only the pointer swap
-    std::shared_ptr<nam::DSP> model;
+    std::shared_ptr<Model> model;
     juce::String modelPath, modelName, status;
     mutable juce::CriticalSection infoLock;
 
@@ -84,7 +86,8 @@ private:
     static baxandall::Settings read (const Knobs& k, bool on);
     void updateMatch (const nam::DSP*, const baxandall::Settings& pre, const baxandall::Settings& post);
 
-    std::atomic<float> *inGain, *outGain, *eqPlace, *matchOn;
+    std::atomic<float> *inGain, *outGain, *eqPlace, *matchOn, *version;
+    lightnam::NamVersions versions { [this] { return (int) version->load(); } };
     Knobs preKnobs, postKnobs;
     baxandall::ToneControl preEq, postEq;
 

@@ -1,6 +1,7 @@
 // NAM Input (Source/effects/nam) with its EQ, its level match and its panel. The amp model is a small one made here: a plain gain.
 //   WorkshopNamTest                        the checks
 //   WorkshopNamTest --panels DIR [NAM]     pictures of the panel (needs a screen, or xvfb-run)
+//   WorkshopNamTest --study NAM            makes the light copies of a capture and says how close they are and what they cost
 //   WorkshopNamTest --render NAM OUT       plays a capture with the EQ and match as they are when new, to compare two builds with cmp
 #include "effects/nam/PluginProcessor.h"
 #include <cstdio>
@@ -82,6 +83,23 @@ int main (int argc, char** argv)
         return 0;
     }
    #ifndef NAM_TEST_RENDER_ONLY
+    if (argc > 2 && juce::String (argv[1]) == "--study")
+    {
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto c = lightnam::LightLibrary::copy (arg (2), [] (float) { return true; });
+        std::printf ("%.0f s; light %.2f%% off, coded %.2f%% off, %d characters\n", (juce::Time::getMillisecondCounterHiRes() - t0) / 1000, c.light.off * 100, c.coded.off * 100, c.toText().length());
+        lightnam::VersionedNam m (lightnam::openCapture (arg (2)));
+        m.give (c);
+        for (int v = 0; v < 3; ++v)
+        {
+            m.want (v); m.Reset (fs, 256);
+            const auto x = lightamp::testSignal (10.0); std::vector<float> y (256);
+            const auto t = juce::Time::getMillisecondCounterHiRes();
+            for (size_t i = 0; i + 256 <= x.size(); i += 256) { float* in[1] = { const_cast<float*> (x.data() + i) }; float* out[1] = { y.data() }; m.process (in, out, 256); }
+            std::printf ("version %d: %.2f%% of one core\n", v, (juce::Time::getMillisecondCounterHiRes() - t) / 100.0);
+        }
+        return c.ok() ? 0 : 1;
+    }
     juce::TemporaryFile loud (".nam");
     loud.getFile().replaceWithText (R"({"version":"0.5.4","architecture":"Linear","config":{"receptive_field":1,"bias":false},"weights":[4.0],"sample_rate":48000})");
 
@@ -99,6 +117,7 @@ int main (int argc, char** argv)
         };
         set (a.p, "prebass", -4); set (a.p, "pretreble", 3); set (a.p, "postbass", 2); set (a.p, "posttreble", -5);
         shot ("both.png", 0.15f);
+        set (a.p, "version", 1); shot ("light.png", 0.15f); set (a.p, "version", 0);
         set (a.p, "eqplace", NamFxProcessor::eqBefore); shot ("before-hot.png", 0.8f);
         set (a.p, "eqplace", NamFxProcessor::eqOff);    shot ("off-quiet.png", 0.01f);
         set (a.p, "eqplace", NamFxProcessor::eqBoth);
@@ -180,6 +199,36 @@ int main (int argc, char** argv)
             worst = juce::jmax (worst, b.getMagnitude (0, 700));
         }
         check (std::isfinite (worst) && worst < 60.0f, "every knob thrown about while playing: stays sane");
+    }
+    {   // the light copies: studied (briefly here), saved with the session, and switched to while playing
+        const auto copies = lightnam::LightLibrary::copy (loud.getFile(), [] (float) { return true; }, 300);
+        check (copies.ok() && copies.light.off < 0.05f && copies.coded.off < 0.05f, "a short study comes close: " + juce::String (copies.light.off * 100, 2) + "% and " + juce::String (copies.coded.off * 100, 2) + "% off");
+        const auto text = copies.toText(), back = lightnam::Copies::fromText (text).toText();
+        check (text == back, "copies read back as written");
+        check (! lightnam::Copies::fromText (text.replace ("\"rows\":8", "\"rows\":9").replace ("\"rows\": 8", "\"rows\": 9")).ok() && ! lightnam::Copies::fromText ("junk").ok(), "damaged copies are refused");
+
+        Player a (loud.getFile()); juce::MemoryBlock state; a.p.getStateInformation (state);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+        check (! xml->hasAttribute ("lightCopies"), "a session on the full capture carries no copies");
+        xml->setAttribute ("lightCopies", text); xml->getChildByAttribute ("id", "version")->setAttribute ("value", 1);
+        juce::AudioProcessor::copyXmlToBinary (*xml, state);
+        auto open = [&] (NamFxProcessor& p) { p.prepareToPlay (fs, 512); p.setStateInformation (state.getData(), (int) state.getSize()); p.prepareToPlay (fs, 512); };
+        NamFxProcessor b, c; open (b); open (c);
+        a.p.prepareToPlay (fs, 512);
+        const auto full = play (a.p, in), one = play (b, in), two = play (c, in);
+        juce::AudioBuffer<float> diff (full); for (int i = 0; i < 2; ++i) diff.addFrom (i, 0, one, i, 0, one.getNumSamples(), -1.0f);
+        const float off = diff.getRMSLevel (0, 0, diff.getNumSamples()) / full.getRMSLevel (0, 0, full.getNumSamples());
+        check (same (one, two) && ! same (one, full) && off < 0.3f, "a session with its copies plays Light from the first note, the same each time (" + juce::String (off, 3) + ")");
+        juce::MemoryBlock again; b.getStateInformation (again);
+        check (juce::AudioProcessor::getXmlFromBinary (again.getData(), (int) again.getSize())->getStringAttribute ("lightCopies") == text, "and saves them again");
+
+        set (b, "version", 0); play (b, strums (1.0, 0.1f)); a.p.prepareToPlay (fs, 512);
+        const auto x = play (a.p, in), y = play (b, in);
+        check (same (x, y), "back on Full it is the bare model again, bit for bit");
+        juce::AudioBuffer<float> flat (2, 48000); for (int i = 0; i < 48000; ++i) for (int k = 0; k < 2; ++k) flat.setSample (k, i, 0.1f * (float) std::sin (0.01 * i));
+        play (b, flat); set (b, "version", 2); const auto moved = play (b, flat);
+        float step = 0; for (int i = 1; i < 48000; ++i) step = juce::jmax (step, std::abs (moved.getSample (0, i) - moved.getSample (0, i - 1)));
+        check (step < 0.03f, "switching while a note sounds makes no click: largest step " + juce::String (step, 4));
     }
     std::printf (fails == 0 ? "All NAM Input checks passed\n" : "%d failed\n", fails);
    #endif

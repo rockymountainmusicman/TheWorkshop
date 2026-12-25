@@ -10,8 +10,9 @@
 
 struct NamControls
 {
-    enum Id { inGain, outGain, place, preBass, preMid, preTreble, postBass, postMid, postTreble, match, levelsFolded, eqFolded };
+    enum Id { inGain, outGain, place, preBass, preMid, preTreble, postBass, postMid, postTreble, match, levelsFolded, eqFolded, version };
     enum EqPlace { eqOff, eqBefore, eqAfter, eqBoth };          // what "place" holds
+    enum Version { full, light, coded };                         // what "version" holds
     // How strong the guitar is where it enters the amp model. Captures are made with a test signal that peaks near full
     // scale, so above that the model is guessing, and far below it the amp hardly works.
     static constexpr float kQuietDb = -24.0f, kHotDb = -1.0f;
@@ -31,6 +32,8 @@ struct NamControls
     virtual void clear() {}
     virtual bool hasMatch() const { return false; }              // Match Level is there
     virtual bool isMatching() const { return false; }            // and still listening
+    virtual bool hasVersions() const { return false; }           // light copies of the capture (LightNam.h)
+    virtual juce::String versionNote() const { return {}; }      // which one plays, or how far the study is
     virtual float takeInPeak() = 0;                              // the loudest since the last call
     virtual float takeOutPeak() = 0;
 };
@@ -80,11 +83,13 @@ private:
 
     juce::Component content;
     int baseH = 0;
-    juce::Rectangle<int> dial, levelsPanel, prePanel, postPanel, inMeter, outMeter, lampArea;
+    juce::Rectangle<int> dial, versionBar, levelsPanel, prePanel, postPanel, inMeter, outMeter, lampArea;
     juce::TextButton loadBtn { "Load a capture" }, clearBtn { "Clear" }, matchBtn { "Match Level" };
     juce::Label info, hint;
     Header levelsHeader { "Levels", look }, eqHeader { "Baxandall EQ", look };
     std::array<juce::TextButton, 4> placeBtns;
+    std::array<juce::TextButton, 3> versionBtns;
+    juce::Label versionNote;
     Knob inKnob, outKnob;
     std::array<Knob, 3> pre, post;
     int place = NamControls::eqBoth;
@@ -93,7 +98,7 @@ private:
     float inHold = -60.0f;           // the loudest recent peak: what the input light goes by
     int holdTicks = 0;
 
-    static constexpr int margin = 18, headerH = 32, gap = 10, titleH = 62, dialH = 78, levelsH = 146, eqH = 158;
+    static constexpr int margin = 18, headerH = 32, gap = 10, titleH = 62, dialH = 78, versionH = 42, levelsH = 146, eqH = 158;
     static constexpr float floorDb = -60.0f, topDb = 6.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NamFace)
@@ -169,6 +174,25 @@ inline NamFace::NamFace (NamControls& c, float scale, std::function<void()> heig
         content.addAndMakeVisible (b);
     }
 
+    const char* versionNames[] = { "Full", "Light", "Coded" };
+    const char* versionTips[] = { "The capture itself. The most work for the processor.",
+                                  "A close copy in our own light code. The first time, the capture is studied for a few minutes while you play on.",
+                                  "A smaller copy in our own code, for the least processor. Best with clean amps, light crunch and pedals." };
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& b = versionBtns[(size_t) i];
+        b.setButtonText (versionNames[i]);
+        b.setTooltip (versionTips[i]);
+        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+        b.onClick = [this, i] { setOnce (NamControls::version, (float) i); refresh(); };
+        content.addChildComponent (b);
+        b.setVisible (controls.hasVersions());
+    }
+    versionNote.setColour (juce::Label::textColourId, namlook::cream);
+    versionNote.setMinimumHorizontalScale (0.7f);
+    content.addChildComponent (versionNote);
+    versionNote.setVisible (controls.hasVersions());
+
     addAndMakeVisible (content);
     refresh();
     startTimerHz (25);
@@ -211,6 +235,13 @@ inline void NamFace::refresh()
     matchBtn.setToggleState (controls.get (NamControls::match) > 0.5f, juce::dontSendNotification);
     matchBtn.setButtonText (matchBtn.getToggleState() && controls.isMatching() ? "Play a little..." : "Match Level");
 
+    if (controls.hasVersions())
+    {
+        const int v = juce::roundToInt (controls.get (NamControls::version));
+        for (int i = 0; i < 3; ++i) versionBtns[(size_t) i].setToggleState (i == v, juce::dontSendNotification);
+        if (const auto t = controls.versionNote(); versionNote.getText() != t) versionNote.setText (t, juce::dontSendNotification);
+    }
+
     const int now = juce::jlimit (0, 3, juce::roundToInt (controls.get (NamControls::place)));
     for (int i = 0; i < 4; ++i) placeBtns[(size_t) i].setToggleState (i == now, juce::dontSendNotification);
     if (now != place || baseH == 0 || levelsHeader.folded != folded (NamControls::levelsFolded) || eqHeader.folded != folded (NamControls::eqFolded))
@@ -230,7 +261,7 @@ inline void NamFace::updateSections()
     for (auto& k : pre)  { const bool v = eq && (place & NamControls::eqBefore) != 0; k.slider.setVisible (v); k.name.setVisible (v); }
     for (auto& k : post) { const bool v = eq && (place & NamControls::eqAfter) != 0;  k.slider.setVisible (v); k.name.setVisible (v); }
 
-    const int h = titleH + dialH + gap + headerH + (levels ? levelsH : 0) + gap + headerH + (eq ? eqH : 0) + margin;
+    const int h = titleH + dialH + (controls.hasVersions() ? versionH : 0) + gap + headerH + (levels ? levelsH : 0) + gap + headerH + (eq ? eqH : 0) + margin;
     if (h != baseH)
     {
         const float scale = getWidth() > 0 ? (float) getWidth() / (float) baseW : startScale;
@@ -303,6 +334,14 @@ inline void NamFace::paint (juce::Graphics& g)
         g.drawRoundedRectangle (f.reduced (3.6f), corner * 0.8f, 1.0f);
     };
     plate (dial, 12.0f);
+
+    if (! versionBar.isEmpty())
+    {
+        g.setColour (lacquerDark);
+        g.fillRoundedRectangle (versionBar.toFloat(), 5.0f);
+        g.setColour (brass);
+        g.drawRoundedRectangle (versionBar.toFloat().reduced (0.7f), 5.0f, 1.4f);
+    }
 
     const bool levels = ! folded (NamControls::levelsFolded), eq = ! folded (NamControls::eqFolded);
     if (levels)
@@ -386,6 +425,14 @@ inline void NamFace::layoutContent()
         r.removeFromRight (10);
         info.setBounds (r.removeFromTop (32));
         hint.setBounds (r);
+    }
+    if (controls.hasVersions())
+    {
+        versionBar = area.removeFromTop (versionH).withTrimmedTop (gap);
+        auto r = versionBar.reduced (6, 3);
+        auto sw = r.removeFromRight (222);
+        for (auto& b : versionBtns) b.setBounds (sw.removeFromLeft (74));
+        versionNote.setBounds (r.withTrimmedLeft (4));
     }
     area.removeFromTop (gap);
 

@@ -38,7 +38,7 @@ if(NOT TARGET nam_core)
         ${neuralampmodelercore_SOURCE_DIR}
         ${neuralampmodelercore_SOURCE_DIR}/Dependencies/eigen
         ${neuralampmodelercore_SOURCE_DIR}/Dependencies/nlohmann)
-    target_compile_definitions(nam_core PUBLIC NAM_SAMPLE_FLOAT)
+    target_compile_definitions(nam_core PUBLIC NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)   # the core's own quicker code for A2 captures
     set_target_properties(nam_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
