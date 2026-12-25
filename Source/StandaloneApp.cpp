@@ -386,10 +386,10 @@ void EdgeLimits::checkBounds (juce::Rectangle<int>& bounds, const juce::Rectangl
 
     if (auto* panelLimits = getWrappedConstrainer(); panelLimits != nullptr && ! area.isEmpty() && (top || left || bottom || right))
     {
-        // The side that is held still decides how much room there is. When only one side moves, the panel keeps its shape by
-        // growing both ways in the other direction.
-        const int width  = left ? old.getRight() - area.getX()  : right  ? area.getRight() - old.getX()  : 2 * juce::jmin (old.getCentreX() - area.getX(), area.getRight() - old.getCentreX());
-        const int height = top  ? old.getBottom() - area.getY() : bottom ? area.getBottom() - old.getY() : 2 * juce::jmin (old.getCentreY() - area.getY(), area.getBottom() - old.getCentreY());
+        // The side that is held still decides how much room there is. When only one side moves, a panel with a fixed shape
+        // also grows to the right or downwards.
+        const int width  = left ? old.getRight() - area.getX()  : area.getRight() - old.getX();
+        const int height = top  ? old.getBottom() - area.getY() : area.getBottom() - old.getY();
         const auto frame = getAdditionalBorder();
         cap.apply (*panelLimits, juce::jmax (old.getWidth(), width) - frame.getLeftAndRight(), juce::jmax (old.getHeight(), height) - frame.getTopAndBottom());
     }
