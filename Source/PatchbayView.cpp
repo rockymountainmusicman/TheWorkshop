@@ -184,7 +184,7 @@ void WorkshopPatchbayView::LaneBox::paint (juce::Graphics& g)
         g.fillRect (band.withX (band.getRight()).withWidth (1.4f));
     }
 
-    auto head = getLocalBounds().reduced (14, 6).removeFromTop (22);
+    auto head = getLocalBounds().reduced (14, 6).removeFromTop (22).withTrimmedRight (18);      // clear of the meter
     g.setColour (ink);
     g.setFont (titleFont (18.0f));
     g.drawText (wslane::laneName (lane), head.removeFromLeft (70), juce::Justification::centredLeft);
