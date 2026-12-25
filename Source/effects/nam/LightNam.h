@@ -351,8 +351,8 @@ public:
             return "Studying this capture: " + juce::String (juce::roundToInt (s.progress * 100.0f)) + "%. The full one plays until then.";
         }
         const float off = (v == light ? copies.light : copies.coded).off * 100.0f;
-        return juce::String (v == light ? "Light copy: " : "Coded copy: ") + (off < 0.1f ? juce::String ("under 0.1") : juce::String (off, 1)) + "% off the full capture."
-             + (off > 5.0f ? (v == coded ? " Light is closer." : " Compare by ear.") : "");
+        return juce::String (v == light ? "Light copy, " : "Coded copy, ") + (off < 0.1f ? juce::String ("under 0.1") : juce::String (off, 1)) + "% off."
+             + (off > 5.0f ? (v == coded ? " Light is closer." : " Compare by ear.") : "") + " Press Full before you render.";
     }
 
 private:
