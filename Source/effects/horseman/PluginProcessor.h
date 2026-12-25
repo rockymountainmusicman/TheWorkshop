@@ -40,6 +40,7 @@ public:
     void applyPreset (int index);
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    static juce::StringArray diodeNames();
 
 private:
     static constexpr int subBlock = 16;      // samples between control updates

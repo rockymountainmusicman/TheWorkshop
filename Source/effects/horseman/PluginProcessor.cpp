@@ -3,6 +3,7 @@
 
 using APF = juce::AudioParameterFloat;
 using APB = juce::AudioParameterBool;
+using APC = juce::AudioParameterChoice;
 
 juce::AudioProcessorValueTreeState::ParameterLayout TheHorsemanProcessor::createLayout()
 {
@@ -12,7 +13,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TheHorsemanProcessor::create
     layout.add (std::make_unique<APF> (juce::ParameterID { "gain", 1 }, "Gain",
                                        juce::NormalisableRange<float> (0.f, 1.f), 0.3f));
     layout.add (std::make_unique<APF> (juce::ParameterID { "volume", 1 }, "Level",
-                                       juce::NormalisableRange<float> (0.f, 1.f), 0.38f));
+                                       juce::NormalisableRange<float> (0.f, 1.f), 0.52f));
     layout.add (std::make_unique<APF> (juce::ParameterID { "treble", 1 }, "Treble",
                                        juce::NormalisableRange<float> (0.f, 1.f), 0.5f));
     layout.add (std::make_unique<APF> (juce::ParameterID { "cleanfade", 1 }, "Clean Fade",
@@ -24,8 +25,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout TheHorsemanProcessor::create
                                        juce::NormalisableRange<float> (-12.f, 24.f, 0.1f), 0.f));
     layout.add (std::make_unique<APF> (juce::ParameterID { "outtrim", 1 }, "Output Trim",
                                        juce::NormalisableRange<float> (-12.f, 12.f, 0.1f), 0.f));
+    layout.add (std::make_unique<APC> (juce::ParameterID { "diodea", 2 }, "Diode A", diodeNames(), 0));
+    layout.add (std::make_unique<APC> (juce::ParameterID { "diodeb", 2 }, "Diode B", diodeNames(), 0));
     return layout;
 }
+
+// in the order of gold::Diode
+juce::StringArray TheHorsemanProcessor::diodeNames() { return { "Germanium", "Schottky", "Silicon", "Red LED", "Zener" }; }
 
 TheHorsemanProcessor::TheHorsemanProcessor()
     : AudioProcessor (BusesProperties()
@@ -56,6 +62,8 @@ gold::ChannelParams TheHorsemanProcessor::readParams() const
     p.clipFreq  = get ("clipfreq");
     p.inGain  = juce::Decibels::decibelsToGain (get ("intrim"));
     p.outGain = juce::Decibels::decibelsToGain (get ("outtrim"));
+    p.diodeA  = (int) get ("diodea");
+    p.diodeB  = (int) get ("diodeb");
     return p;
 }
 
@@ -110,16 +118,15 @@ namespace
                          { "cleanfade", cleanFade }, { "clipfreq", clipFreq } } };
     }
 
-    // the levels keep every preset about 5 dB above the pedal switched off, on a typical guitar recording
     const std::vector<Preset>& presetTable()
     {
         static const std::vector<Preset> t {
-            makeHorse ("Default",           0.40f, 0.38f, 0.50f, 0.70f, 1500.0f),
-            makeHorse ("Transparent Boost", 0.20f, 0.38f, 0.55f, 0.70f, 2500.0f),
-            makeHorse ("Light Crunch",      0.40f, 0.38f, 0.50f, 0.70f, 1500.0f),
-            makeHorse ("Pushed Amp",        0.35f, 0.40f, 0.60f, 0.50f, 2000.0f),
-            makeHorse ("Saturated Lead",    0.85f, 0.36f, 0.50f, 0.50f, 1200.0f),
-            makeHorse ("Dark and Thick",    0.60f, 0.39f, 0.30f, 0.80f,  800.0f),
+            makeHorse ("Default",           0.40f, 0.52f, 0.60f, 0.70f, 1500.0f),
+            makeHorse ("Transparent Boost", 0.08f, 0.60f, 0.65f, 0.70f, 1500.0f),
+            makeHorse ("Light Crunch",      0.50f, 0.49f, 0.60f, 0.70f, 1500.0f),
+            makeHorse ("Pushed Amp",        0.35f, 0.60f, 0.70f, 0.50f, 2000.0f),
+            makeHorse ("Saturated Lead",    0.90f, 0.40f, 0.65f, 0.50f, 1500.0f),
+            makeHorse ("Dark and Thick",    0.60f, 0.54f, 0.25f, 0.80f, 1000.0f),
         };
         return t;
     }
@@ -140,6 +147,8 @@ void TheHorsemanProcessor::applyPreset (int index)
     for (const auto& kv : t[(size_t) index].values)
         if (auto* p = apvts.getParameter (kv.first))
             p->setValueNotifyingHost (p->convertTo0to1 (kv.second));
+    for (auto* id : { "diodea", "diodeb" })          // the factory presets were made with the germanium pair
+        apvts.getParameter (id)->setValueNotifyingHost (0.0f);
 }
 
 juce::AudioProcessorEditor* TheHorsemanProcessor::createEditor() { return new TheHorsemanEditor (*this); }
@@ -154,6 +163,16 @@ void TheHorsemanProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
+        {
+            // a session from before the diode choices: the germanium pair, whatever is chosen now
+            for (auto* id : { "diodea", "diodeb" })
+                if (xml->getChildByAttribute ("id", id) == nullptr)
+                {
+                    auto* e = xml->createNewChildElement ("PARAM");
+                    e->setAttribute ("id", id);
+                    e->setAttribute ("value", 0.0);
+                }
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        }
 }
 
