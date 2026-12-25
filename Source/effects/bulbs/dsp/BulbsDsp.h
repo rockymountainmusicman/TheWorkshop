@@ -225,10 +225,10 @@ struct Biquad
 };
 
 // One channel of the tube stage, at the host rate. With a CurveTable the stage is alias-suppressed without oversampling:
-//  - the band below about 3 kHz goes through the tube curve with second-order ADAA, so its harmonics are full and clean;
+//  - the band below about 6 kHz goes through the tube curve with second-order ADAA, so its harmonics are full and clean;
 //  - the band above goes past the curve, scaled by the gain the curve gives a sine of the same level (so a loud 10 kHz
-//    tone is squashed just like a loud 1 kHz tone). Its harmonics would all lie above 20 kHz, where they could only fold
-//    back down as aliasing, so leaving them out removes that aliasing without changing what can be heard.
+//    tone is squashed just like a loud 1 kHz tone). Most of its harmonics would lie above 20 kHz, where they could only
+//    fold back down as aliasing, so leaving them out removes most of that aliasing at little cost to what can be heard.
 // The two bands are an exact complementary pair (high = input - low), so at low levels the stage is flat.
 // Without a CurveTable it is the plain curve (as the editor and older tests use it).
 class Stage
@@ -281,7 +281,7 @@ public:
     }
 
 private:
-    static constexpr double kSplitHz = 3000.0;
+    static constexpr double kSplitHz = 6000.0;   // 3 kHz dulled the top end (Dec 25)
     double fs = 48000.0, atk = 0.99, rel = 0.999, env = 0.0;
     Biquad lp1, lp2;
     ufx::adaa::LinearMatch hfMatch, loMatch;

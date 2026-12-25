@@ -11,7 +11,7 @@
 //
 //  Everything is computed in double precision, in "volts" (1.0 sample = 1 V).
 //  Runs at the host rate: the rails and the diode clipper are alias-suppressed without oversampling, with second-order
-//  ADAA on the band below 2 kHz and their describing-function gain above (ufx::adaa::SplitShaper).
+//  ADAA on the band below 6 kHz and their describing-function gain above (ufx::adaa::SplitShaper).
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
@@ -291,7 +291,7 @@ public:
     }
 
 private:
-    static constexpr double kSplitHz = 2000.0;   // guitar fundamentals and their first overtones clip in full below it
+    static constexpr double kSplitHz = 6000.0;   // a guitar's fundamentals and overtones up to 6 kHz clip in full (2 kHz dulled the top end, Dec 25)
 
     void refreshCoefficients()
     {

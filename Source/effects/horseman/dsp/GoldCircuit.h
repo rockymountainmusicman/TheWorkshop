@@ -179,7 +179,7 @@ public:
         c9HP.c    = highpass1 (3.3, fs);       // C9 1u into ~48k
         clipLP.c  = lowpass1 (1500.0, fs);     // R16 47k with C11 2n2
         outHP.c   = highpass1 (3.4, fs);       // C15 4u7 into the level pot
-        clip.prepare (fs, 2000.0, std::abs (clipperTable().f (parts::railVolts)));
+        clip.prepare (fs, 6000.0, std::abs (clipperTable().f (parts::railVolts)));
         reset();
         current = target;
         bypassMix = target.active ? 1.0 : 0.0;
@@ -223,7 +223,7 @@ public:
         // gain path
         double g = stage.process (c3HP.process (buf));
         // railVolts tanh (g / railVolts), C9's 3 Hz coupling (run first), then the diode clipper: alias-suppressed as a pair
-        // with the band split (ADAA on the band below 2 kHz, their describing-function gain above)
+        // with the band split (ADAA on the band below 6 kHz, their describing-function gain above)
         g = clip.process (c9HP.process (g));
         g = clipLP.process (g) * clippedGain;
 
