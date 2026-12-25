@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "ResizingPanel.h"
 #include "WindowTweaks.h"
 #include "PackDialog.h"
 
@@ -799,6 +800,13 @@ void WorkshopEditor::showEmbedded()
     embedded->setResizable (false, false);       // the effect window is sized by this program, not by its own corner
     embeddedBaseW = juce::jmax (100, embedded->getWidth());
     embeddedBaseH = juce::jmax (100, embedded->getHeight());
+    if (auto* panel = dynamic_cast<ResizingPanel*> (embedded.get()))
+        panel->onPanelResized = [this, panel]
+        {
+            embeddedBaseW = juce::jmax (100, panel->panelWidth());
+            embeddedBaseH = juce::jmax (100, panel->panelHeight());
+            layoutEmbedded();
+        };
     content.addAndMakeVisible (*embedded);
     layoutEmbedded();
 }

@@ -204,6 +204,15 @@ target_compile_definitions(WorkshopChainBench PRIVATE
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(WorkshopChainBench PRIVATE juce::juce_recommended_config_flags)
 
+# NAM Input: the EQ before and after the amp, the level match, and old sessions
+file(GLOB WS_NAM_SOURCES CONFIGURE_DEPENDS Source/effects/nam/*.cpp)
+juce_add_console_app(WorkshopNamTest PRODUCT_NAME "WorkshopNamTest")
+target_sources(WorkshopNamTest PRIVATE tests/NamTest.cpp ${WS_NAM_SOURCES})
+target_include_directories(WorkshopNamTest PRIVATE Source)
+target_compile_definitions(WorkshopNamTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(WorkshopNamTest PRIVATE juce::juce_audio_utils nam_core PUBLIC juce::juce_recommended_config_flags)
+add_test(NAME WorkshopNamTest COMMAND WorkshopNamTest)
+
 # Opens real windows and checks that a hosted plugin's window stays in front of The Workshop (Windows only).
 if(WIN32)
     juce_add_console_app(WorkshopPluginWindowTest PRODUCT_NAME "WorkshopPluginWindowTest")

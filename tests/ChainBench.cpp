@@ -537,6 +537,27 @@ int main (int argc, char** argv)
             const int at = w.addEffect (0, (EffectType) i);
             if (at >= 0) w.selectedSlot = at;
             look (*ed, juce::String (effectInfo ((EffectType) i).name) + " added");
+            if (juce::String (effectInfo ((EffectType) i).id) == "nam")         // its sections fold, and the window has to follow
+            {
+                std::function<juce::Button* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& name) -> juce::Button*
+                {
+                    for (auto* k : c.getChildren())
+                    {
+                        if (auto* b = dynamic_cast<juce::Button*> (k); b != nullptr && b->getName() == name) return b;
+                        if (auto* b = find (*k, name)) return b;
+                    }
+                    return nullptr;
+                };
+                for (auto* name : { "Levels", "Baxandall EQ", "Levels" })
+                {
+                    auto* b = find (*ed, name);
+                    if (b == nullptr) { ++blank; std::printf ("BLANK  no %s bar\n", name); break; }
+                    const auto before = b->getScreenBounds().getWidth();
+                    b->triggerClick(); pump (50);
+                    look (*ed, "NAM Input, " + juce::String (name) + " clicked");
+                    std::printf ("       bar %d pixels wide, was %d\n", b->getScreenBounds().getWidth(), before);
+                }
+            }
             // the window closed and opened again (the first slot goes, so this effect is the only one)
             ed.reset();
             while (w.getNumSlots (0) > 1) w.removeSlot (0, 0);

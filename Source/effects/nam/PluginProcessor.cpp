@@ -23,6 +23,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout NamFxProcessor::createLayout
     };
     l.add (db ("ingain", "Input Gain"));
     l.add (db ("outgain", "Output Level"));
+
+    l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "eqplace", 1 }, "EQ Place",
+                                                         juce::StringArray { "Off", "Before", "After", "Both" }, (int) eqBoth));
+    auto tone = [] (const char* id, const char* name)
+    {
+        return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name,
+            juce::NormalisableRange<float> ((float) -baxandall::kMaxDb, (float) baxandall::kMaxDb, 0.1f), 0.f,
+            juce::AudioParameterFloatAttributes()
+                .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1); })
+                .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); }));
+    };
+    l.add (tone ("prebass",    "Before: Bass"));
+    l.add (tone ("premid",     "Before: Middle"));
+    l.add (tone ("pretreble",  "Before: Treble"));
+    l.add (tone ("postbass",   "After: Bass"));
+    l.add (tone ("postmid",    "After: Middle"));
+    l.add (tone ("posttreble", "After: Treble"));
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "match", 1 }, "Match Level", false));
     return l;
 }
 
@@ -32,6 +50,11 @@ NamFxProcessor::NamFxProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "STATE", createLayout())
 {
+    auto raw = [this] (const char* id) { return apvts.getRawParameterValue (id); };
+    inGain = raw ("ingain"); outGain = raw ("outgain"); eqPlace = raw ("eqplace"); matchOn = raw ("match");
+    preKnobs  = { raw ("prebass"),  raw ("premid"),  raw ("pretreble") };
+    postKnobs = { raw ("postbass"), raw ("postmid"), raw ("posttreble") };
+
     // The NAM core registers each model type (WaveNet, LSTM, ...) from a static initializer inside its own .cpp. The linker
     // drops any .cpp nothing references, which silently removes that model type ("No config parser registered"). Taking the
     // address of one function from each file forces them all to be linked in.
@@ -57,6 +80,12 @@ std::shared_ptr<nam::DSP> NamFxProcessor::getModel()
     return tl.isLocked() ? model : std::shared_ptr<nam::DSP>();
 }
 
+baxandall::Settings NamFxProcessor::read (const Knobs& k, bool on)
+{
+    if (! on) return {};
+    return { k.bass->load(), k.mid->load(), k.treble->load() };
+}
+
 void NamFxProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate;
@@ -65,12 +94,39 @@ void NamFxProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     scratch.assign ((size_t) maxBlock, 0.0f);
     inSm.reset (sampleRate, 0.03);
     outSm.reset (sampleRate, 0.03);
-    inSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("ingain")->load()));
-    outSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("outgain")->load()));
+    inSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inGain->load()));
+    outSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (outGain->load()));
+
+    const int place = (int) eqPlace->load();
+    preEq.prepare (sampleRate, read (preKnobs, (place & eqBefore) != 0));
+    postEq.prepare (sampleRate, read (postKnobs, (place & eqAfter) != 0));
+    const bool stillListening = listener.listening();
+    listener.prepare (sampleRate);
+    if (! stillListening) listener.stop();
+    matchSm.reset (sampleRate, 0.2);
+    matchSm.setCurrentAndTargetValue (matchOn->load() > 0.5f ? juce::Decibels::decibelsToGain (matchDb.load()) : 1.0f);
 
     std::shared_ptr<nam::DSP> m;
     { const juce::SpinLock::ScopedLockType sl (modelLock); m = model; }
     if (m != nullptr) m->Reset (sampleRate, maxBlock);
+}
+
+// Starts listening when Match Level is switched on, and again when something changes how loud the amp is. A session that was
+// just loaded brings the gain it was saved with, and a bounce never measures again, so it sounds like the session did.
+void NamFxProcessor::updateMatch (const nam::DSP* m, const baxandall::Settings& pre, const baxandall::Settings& post)
+{
+    const bool on = matchOn->load() > 0.5f;
+    const float in = inGain->load();
+    const bool changed = m != seenModel || ! (pre == seenPre) || ! (post == seenPost) || in != seenIn || (on && ! seenOn);
+    seenModel = m; seenPre = pre; seenPost = post; seenIn = in; seenOn = on;
+
+    const bool keep = keepMatch.exchange (false), again = rematch.exchange (false);
+    if (! on || restoring.load())                               listener.stop();
+    else if (keep && matchKnown.load())                         listener.stop();
+    else if (again || keep || (changed && ! (isNonRealtime() && matchKnown.load()))) listener.start();
+
+    matching = listener.listening();
+    matchSm.setTargetValue (on ? juce::Decibels::decibelsToGain (matchDb.load()) : 1.0f);
 }
 
 void NamFxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -81,8 +137,16 @@ void NamFxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     auto m = getModel();
     if (m == nullptr) return;                                  // no model loaded: the signal passes through unchanged
 
-    inSm.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("ingain")->load()));
-    outSm.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("outgain")->load()));
+    inSm.setTargetValue (juce::Decibels::decibelsToGain (inGain->load()));
+    outSm.setTargetValue (juce::Decibels::decibelsToGain (outGain->load()));
+
+    const int place = (int) eqPlace->load();
+    const auto pre = read (preKnobs, (place & eqBefore) != 0), post = read (postKnobs, (place & eqAfter) != 0);
+    preEq.setTarget (pre);
+    postEq.setTarget (post);
+    updateMatch (m.get(), pre, post);
+    constexpr int kGlide = 16;                                 // the EQ knobs move in steps of this many samples
+    float none = 0.0f;                                         // the EQ is stereo, the amp is mono
 
     float inPk = 0.0f, outPk = 0.0f;
     for (int start = 0; start < total; start += maxBlock)      // never hand the model more than it was prepared for
@@ -93,6 +157,8 @@ void NamFxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             float s = 0.0f;
             for (int c = 0; c < nch; ++c) s += buffer.getReadPointer (c)[start + i];
             s = s / (float) nch * inSm.getNextValue();
+            if ((i % kGlide) == 0) preEq.glide (juce::jmin (kGlide, n - i));
+            preEq.process (s, none);
             mono[(size_t) i] = s;
             inPk = juce::jmax (inPk, std::abs (s));
         }
@@ -103,7 +169,21 @@ void NamFxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
         for (int i = 0; i < n; ++i)
         {
-            const float o = scratch[(size_t) i] * outSm.getNextValue();
+            float amp = scratch[(size_t) i];
+            if ((i % kGlide) == 0) postEq.glide (juce::jmin (kGlide, n - i));
+            postEq.process (amp, none);
+
+            if (listener.listening())
+            {
+                float dry[2] = { buffer.getReadPointer (0)[start + i], nch > 1 ? buffer.getReadPointer (1)[start + i] : 0.0f };
+                if (listener.push (dry, juce::jmin (nch, 2), amp))
+                {
+                    matchDb = (float) listener.gainDb();
+                    matchKnown = true;
+                    matchSm.setTargetValue (juce::Decibels::decibelsToGain (matchDb.load()));
+                }
+            }
+            const float o = amp * matchSm.getNextValue() * outSm.getNextValue();
             outPk = juce::jmax (outPk, std::abs (o));
             for (int c = 0; c < nch; ++c) buffer.getWritePointer (c)[start + i] = o;
         }
@@ -177,6 +257,10 @@ void NamFxProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     { const juce::ScopedLock sl (infoLock); state.setProperty ("modelPath", modelPath, nullptr); }
+    if (matchKnown.load()) state.setProperty ("matchDb", matchDb.load(), nullptr);
+    else                   state.removeProperty ("matchDb", nullptr);
+    state.setProperty ("levelsFolded", levelsFolded, nullptr);
+    state.setProperty ("eqFolded", eqFolded, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -185,7 +269,14 @@ void NamFxProcessor::setStateInformation (const void* data, int size)
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
         {
+            restoring = true;
+            const juce::ScopeGuard done { [this] { keepMatch = true; restoring = false; } };      // after the model below is in
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            matchKnown = apvts.state.hasProperty ("matchDb");
+            matchDb = juce::jlimit ((float) -nammatch::kMaxDb, (float) nammatch::kMaxDb, (float) apvts.state.getProperty ("matchDb", 0.0f));
+            levelsFolded = apvts.state.getProperty ("levelsFolded", false);
+            eqFolded = apvts.state.getProperty ("eqFolded", false);
+            sendChangeMessage();
             const auto path = apvts.state.getProperty ("modelPath").toString();
             if (path.isEmpty()) return;
 

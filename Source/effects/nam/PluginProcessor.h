@@ -3,11 +3,15 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <memory>
 #include "../../AssetUser.h"
+#include "dsp/Baxandall.h"
+#include "dsp/LevelMatch.h"
 
 namespace nam { class DSP; }
 
 // NAM Input: loads a Neural Amp Modeler capture (.nam) and plays your guitar through it. Mono model: the two sides are
-// summed, processed once, and sent to both sides.
+// summed, processed once, and sent to both sides. A Baxandall EQ (bass, middle, treble) can sit before the amp, after it, or
+// both, each place with its own knobs. With the EQ knobs at 0 and Match Level off the sound is exactly what it was before
+// they were added.
 class NamFxProcessor : public juce::AudioProcessor,
                        public AssetUser,
                        public juce::ChangeBroadcaster
@@ -52,9 +56,20 @@ public:
     // AssetUser (used by The Workshop to keep a copy of the model in its library folder)
     const char* assetKind() const override { return "nam"; }
     juce::File getAssetFile() const override { const juce::ScopedLock sl (infoLock); return modelPath.isNotEmpty() ? juce::File (modelPath) : juce::File(); }
-    bool loadAssetFile (const juce::File& f) override { juce::String err; return loadModel (f, err); }
+    bool loadAssetFile (const juce::File& f) override { juce::String err; const bool ok = loadModel (f, err); keepMatch = true; return ok; }
 
     std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
+
+    enum EqPlace { eqOff, eqBefore, eqAfter, eqBoth };
+    // How strong the guitar is where it enters the amp model. Captures are made with a test signal that peaks near full
+    // scale, so above that the model is guessing, and far below it the amp hardly works.
+    static constexpr float kQuietDb = -24.0f, kHotDb = -1.0f;
+
+    bool isMatching() const { return matching.load(); }        // Match Level is still listening
+    void matchAgain() { rematch = true; }
+
+    // which sections are folded away on the panel (message thread; saved with the sound)
+    bool levelsFolded = false, eqFolded = false;
 
 private:
     std::shared_ptr<nam::DSP> getModel();
@@ -67,7 +82,27 @@ private:
     double sr = 48000.0;
     int maxBlock = 512;
     std::vector<float> mono, scratch;
-    juce::SmoothedValue<float> inSm, outSm;
+    juce::SmoothedValue<float> inSm, outSm, matchSm;
+
+    struct Knobs { std::atomic<float>* bass; std::atomic<float>* mid; std::atomic<float>* treble; };
+    static baxandall::Settings read (const Knobs& k, bool on);
+    void updateMatch (const nam::DSP*, const baxandall::Settings& pre, const baxandall::Settings& post);
+
+    std::atomic<float> *inGain, *outGain, *eqPlace, *matchOn;
+    Knobs preKnobs, postKnobs;
+    baxandall::ToneControl preEq, postEq;
+
+    // Match Level. Audio thread, except the atomics.
+    nammatch::Listener listener;
+    std::atomic<float> matchDb { 0.0f };
+    std::atomic<bool> matchKnown { false };      // matchDb was measured (now, or when the session was saved)
+    std::atomic<bool> keepMatch { true };        // a session or rig was just loaded: use its gain, don't measure again
+    std::atomic<bool> restoring { false };       // a session is loading: the old model may still be playing with the new knobs
+    std::atomic<bool> rematch { false }, matching { false };
+    const nam::DSP* seenModel = nullptr;
+    baxandall::Settings seenPre, seenPost;
+    float seenIn = 0.0f;
+    bool seenOn = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NamFxProcessor)
 };
