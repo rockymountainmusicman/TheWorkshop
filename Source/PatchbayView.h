@@ -18,9 +18,10 @@ namespace wsdrag
     inline bool copyModifier() { return juce::ModifierKeys::currentModifiers.isCtrlDown() || juce::ModifierKeys::currentModifiers.isAltDown(); }
 }
 
-// TheVirtualPatchbay: the whole signal path as a patchbay. The input on the left, the four lanes with their cables (from the
-// input or from another lane), the mix, the stereo bus and the output. Each lane has its source, input side, out, level, pan,
-// mute, solo and polarity right on its box, and effects can be dropped onto a lane from the chain list.
+// TheVirtualPatchbay: the whole signal path as a patchbay. The input on the left, the four lanes, the mix, the stereo bus and the
+// output. Drag from an output jack (the input's or a lane's) onto a later lane or the mix to add a cable; the others stay. Click a
+// cable to take it out, or its tag to choose what it carries (stereo, mono, left, right). Clicking the mix opens its mixer. Each
+// lane has its level, pan, mute, solo and polarity on its box, and effects can be dropped onto it from the chain list.
 class WorkshopPatchbayView : public juce::Component,
                      private juce::Timer
 {
@@ -31,10 +32,18 @@ public:
     void refresh();                                       // after the routing or the chains changed
     void paint (juce::Graphics&) override;
     void resized() override;
-    void mouseDown (const juce::MouseEvent&) override;    // click a cable to disconnect it
+    void paintOverChildren (juce::Graphics&) override;    // the cable being dragged
+    void mouseDown (const juce::MouseEvent&) override;    // cables, their tags and the mix
     void mouseMove (const juce::MouseEvent&) override;
 
-    static juce::String cablesText (unsigned from);       // "the input", "lane A + lane B", "nothing (disconnected)"
+    static juce::String cablesText (unsigned from);       // "the input", "lane A + lane B", "nothing yet"
+
+    // the cables, as the mouse makes them. src: -1 = the input, 0..3 = a lane; to: 0..3 = a lane, kMix = the mix
+    static constexpr int kMix = wslane::kNumLanes;
+    bool canConnect (int src, int to) const;
+    bool isConnected (int src, int to) const;
+    void connect (int src, int to, bool on);
+    void setMixerShown (bool);
 
     std::function<void (int chain)> onEditChain;          // show that chain's effects in the list
     std::function<void (int fromChain, int from, int toChain, bool copy)> onSlotDropped;
@@ -55,16 +64,12 @@ private:
         void itemDropped (const SourceDetails&) override;
 
         juce::Point<float> inJack() const;       // where cables come in (left edge)
-        juce::Point<float> mixJack() const;      // to the mix (right edge, upper)
-        juce::Point<float> thruJack() const;     // to other lanes (right edge, lower)
+        juce::Point<float> outJack() const;      // where they start (right edge)
 
     private:
         WorkshopPatchbayView& owner;
         const int lane;
         bool hover = false;
-        void showPatchMenu();
-        juce::TextButton patchBtn;               // the lane's cables in, its sends out, and the mix
-        juce::ComboBox inputBox, outBox;
         juce::TextButton post { "POST" };
         juce::Slider level, pan, align;
         juce::Label levelL, panL, alignL;
@@ -75,19 +80,62 @@ private:
         friend class WorkshopPatchbayView;
     };
 
+    // An output's jack: cables are pulled out of it.
+    class Jack : public juce::Component
+    {
+    public:
+        Jack (WorkshopPatchbayView& o, int s) : owner (o), src (s) { setMouseCursor (juce::MouseCursor::PointingHandCursor); setRepaintsOnMouseActivity (true); }
+        void paint (juce::Graphics&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+    private:
+        WorkshopPatchbayView& owner;
+        const int src;
+    };
+
+    // The mix as a mixer: what each lane sends into it.
+    class Mixer : public juce::Component
+    {
+    public:
+        explicit Mixer (WorkshopPatchbayView&);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void sync();
+    private:
+        struct Strip
+        {
+            juce::ToggleButton on { "In the mix" };
+            juce::ComboBox mode;
+            juce::Slider level, pan;
+            juce::TextButton mute { "M" }, solo { "S" };
+            juce::Rectangle<int> area, meter;
+        };
+        WorkshopPatchbayView& owner;
+        std::array<Strip, wslane::kNumLanes> strips;
+        juce::TextButton back { "Back to the patchbay" };
+    };
+
     void timerCallback() override;
     void showConfigMenu();
     juce::Rectangle<float> inputNode() const, mixNode() const, busNode() const, outNode() const;
-    void connect (int lane, int src, bool on);           // src -1 = the input, 0..3 = a lane
-    void setToMix (int lane, bool on);
+    juce::Point<float> jackPoint (int src) const;
+    int targetAt (juce::Point<float>) const;              // a lane, kMix or -1
+    void dragCable (int src, juce::Point<float>);
+    void dropCable (int src, juce::Point<float>);
+    std::atomic<int>& cableMode (int src, int to) const;
+    void showCableMenu (int src, int to, juce::Point<int> screen);
 
-    struct CableHit { juce::Path path; int lane; int src; };   // src -1 = the input, 0..3 = a lane, -3 = the lane to the mix
-    std::vector<CableHit> cables;
+    struct Cable { juce::Path path; int src, to; juce::Rectangle<float> tag; };
+    std::vector<Cable> cables;
+    int dragSrc = -2, dragTo = -1;                         // -2 = none
+    juce::Point<float> dragAt;
     int hitCable (juce::Point<float>) const;
     int hoverCable = -1;
 
     WorkshopProcessor& processor;
     std::array<std::unique_ptr<LaneBox>, wslane::kNumLanes> boxes;
+    std::array<std::unique_ptr<Jack>, wslane::kNumLanes + 1> jacks;      // the input's, then the lanes'
+    std::unique_ptr<Mixer> mixer;
     juce::TextButton configBtn { "Configurations" }, busEdit { "Edit bus" };
     juce::ToggleButton busOn { "Bus on" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> busAtt;

@@ -1,5 +1,6 @@
 id: magvibe
 class: MagVibeProcessor
 name: MagVibe
+category: Modulation and movement
 order: 110
 blurb: Optical LED/LDR vibrato and tremolo

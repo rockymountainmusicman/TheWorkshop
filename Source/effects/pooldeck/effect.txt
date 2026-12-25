@@ -1,5 +1,6 @@
 id: pooldeck
 class: PoolDeckProcessor
 name: The Pool Deck EQ
+category: EQ
 order: 90
 blurb: Passive-style low/high EQ plus tube mid-range EQ

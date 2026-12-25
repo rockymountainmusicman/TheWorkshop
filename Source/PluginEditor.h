@@ -7,7 +7,7 @@
 #include <map>
 
 // Simple horizontal peak meter, -60 .. +6 dB.
-class PeakMeter : public juce::Component
+class PeakMeter : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     void tick (float peak)
@@ -32,7 +32,12 @@ public:
         fill ( -3.0f,   6.0f, juce::Colour (0xfff85149));
         g.setColour (juce::Colours::white.withAlpha (0.35f));
         g.fillRect (toX (0.0f), b.getY(), 1.0f, b.getHeight());
+        if (tag.isEmpty()) return;
+        g.setColour (juce::Colours::white.withAlpha (0.8f));
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        g.drawText (tag, getLocalBounds().withTrimmedLeft (3), juce::Justification::centredLeft);
     }
+    juce::String tag;            // a short name written on it
 
 private:
     float level = -60.0f;
@@ -236,7 +241,7 @@ private:
     juce::ToggleButton bypassAll { "Bypass all" };
     juce::Slider master, mix;
     juce::Label masterLabel, mixLabel;
-    PeakMeter meterL, meterR;
+    PeakMeter meterL, meterR, inMeter1, inMeter2;
 
     juce::Rectangle<int> leftPanel, rightPanel, captionArea, effectArea;
     std::unique_ptr<juce::AudioProcessorEditor> embedded;

@@ -15,6 +15,7 @@ ap.add_argument("repo", type=pathlib.Path, help="the plugin's repository")
 ap.add_argument("--id", help="folder name and id in saved rigs (default: the project name in lower case); never change it later")
 ap.add_argument("--name", help="name in the menu (default: the plugin's own name)")
 ap.add_argument("--blurb", help="one line for the menu; needed the first time")
+ap.add_argument("--category", help="its group in the menu, from the list in Source/EffectFactory.h")
 a = ap.parse_args()
 
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -36,8 +37,10 @@ manifest = dest / "effect.txt"
 if manifest.exists():
     text = manifest.read_text(encoding="utf-8")
     text = re.sub(r"(?m)^class:.*$", f"class: {cls}", text)
-    for key, value in (("name", a.name), ("blurb", a.blurb)):
-        if value:
+    for key, value in (("name", a.name), ("blurb", a.blurb), ("category", a.category)):
+        if value and not re.search(rf"(?m)^{key}:", text):
+            text += f"{key}: {value}\n"
+        elif value:
             text = re.sub(rf"(?m)^{key}:.*$", lambda _: f"{key}: {value}", text)
 else:
     if not a.blurb:
@@ -47,7 +50,7 @@ else:
     own = re.search(r'getName\s*\(\s*\)\s*const\s*(?:override)?\s*\{\s*return\s*"([^"]+)"', everything)
     orders = [int(m.group(1)) for f in (root / "Source" / "effects").glob("*/effect.txt")
               if (m := re.search(r"(?m)^order:\s*(\d+)", f.read_text(encoding="utf-8")))]
-    text = f"id: {fx}\nclass: {cls}\nname: {a.name or (own.group(1) if own else project)}\norder: {max(orders, default=0) + 10}\nblurb: {a.blurb}\n"
+    text = f"id: {fx}\nclass: {cls}\nname: {a.name or (own.group(1) if own else project)}\ncategory: {a.category or 'Other'}\norder: {max(orders, default=0) + 10}\nblurb: {a.blurb}\n"
 
 # files compiled in with juce_add_binary_data
 data = re.search(r"juce_add_binary_data\s*\(\s*(\w+)(.*?)\)", cmake, re.S)

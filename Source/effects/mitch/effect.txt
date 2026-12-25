@@ -1,5 +1,6 @@
 id: mitch
 class: TheMitchProcessor
 name: TheMitch
+category: Modulation and movement
 order: 150
 blurb: Micro pitch-shift doubler

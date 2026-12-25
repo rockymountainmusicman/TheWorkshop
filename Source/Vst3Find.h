@@ -44,6 +44,19 @@ namespace wsvst3find
         return d;
     }
 
+    // What the file itself says about the plugin now, for a description that would not load. JUCE looks a plugin up by its name as well
+    // as its id, so one that was renamed since the session was saved is refused until it is described again. False when d's file has
+    // no plugin with d's id.
+    inline bool describeAgain (juce::PluginDescription& d, juce::AudioPluginFormat& vst3)
+    {
+        if (d.uniqueId == 0 || ! isThere (d)) return false;
+        juce::OwnedArray<juce::PluginDescription> found;
+        vst3.findAllTypesForFile (found, d.fileOrIdentifier);
+        for (auto* f : found)
+            if (f->uniqueId == d.uniqueId) { d = *f; return true; }
+        return false;
+    }
+
     // where a file chooser for VST3s starts: the folder installers use, or the user's own on Linux
     inline juce::File usualFolder()
     {

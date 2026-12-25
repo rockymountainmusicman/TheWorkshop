@@ -13,7 +13,15 @@ struct EffectInfo
     const char* id;       // stored in saved rigs; never change these
     const char* name;
     const char* blurb;
+    const char* category; // one of effectCategories, or anything else for a group at the end
 };
+
+// The menu's groups, in the order a signal goes through them.
+inline juce::StringArray effectCategories()
+{
+    return { "Preamps and tuner", "Noise and gate", "Drive pedals", "Amps and captures", "Power tubes", "Speaker cabinets", "EQ",
+             "Compression", "Modulation and movement", "Delay and reverb", "Tape", "Mastering" };
+}
 
 const EffectInfo& effectInfo (EffectType);
 bool effectFromId (const juce::String& id, EffectType& out);

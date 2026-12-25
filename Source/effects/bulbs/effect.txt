@@ -1,5 +1,6 @@
 id: bulbs
 class: TheBulbsProcessor
 name: TheBulbs
+category: Power tubes
 order: 130
 blurb: Tube saturator with six tube voicings, triode or pentode

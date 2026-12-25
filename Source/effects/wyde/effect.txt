@@ -1,5 +1,6 @@
 id: wyde
 class: TheWydeProcessor
 name: TheWyde
+category: Mastering
 order: 140
 blurb: Mid/side stereo widener that stays mono safe

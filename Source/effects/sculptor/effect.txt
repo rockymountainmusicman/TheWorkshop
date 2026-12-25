@@ -1,5 +1,6 @@
 id: sculptor
 class: SculptorProcessor
 name: The Sculptor
+category: Speaker cabinets
 order: 80
 blurb: IR loader with attack/decay shaping and passive-style EQ

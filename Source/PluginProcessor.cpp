@@ -50,6 +50,7 @@ WorkshopProcessor::WorkshopProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "STATE", createLayout())
 {
+    for (int i = 0; i < wslane::kNumLanes; ++i) lanes[(size_t) i].setDefaults (i == 0);
     getRigFolder();                               // make sure Documents/The Workshop exists
     getAssetFolder ("ir");                        // and the IR / NAM library folders in AppData
     getAssetFolder ("nam");
@@ -150,6 +151,7 @@ namespace
             out[i].latencyActive = latency (c, true);
             out[i].mute = lanes[(size_t) i].mute.load();
             out[i].solo = lanes[(size_t) i].solo.load();
+            out[i].mixMute = lanes[(size_t) i].mixMute.load();
         }
     }
 }
@@ -354,8 +356,9 @@ bool WorkshopProcessor::isWire()
     const auto& a = lanes[0];
     const auto last = laneMemory[0].last;                           // its gain has got there too
     return a.input.load() == wslane::both && (a.from.load() & wslane::kFromInput) != 0 && a.levelDb.load() == 0.0f && a.pan.load() == 0.0f
-        && ! a.mute.load() && ! a.invert.load() && a.alignMs.load() == 0.0f && a.out.load() == wslane::outAuto
-        && (laneMemory[0].fresh || (last.l == 1.0f && last.r == 1.0f));
+        && a.cableMode[0].load() == wslane::both && a.mixMode.load() == wslane::both && a.mixLevelDb.load() == 0.0f && a.mixPan.load() == 0.0f
+        && ! a.mixMute.load() && ! a.mute.load() && ! a.invert.load() && a.alignMs.load() == 0.0f && a.out.load() == wslane::outAuto
+        && (laneMemory[0].fresh || (last.l == 1.0f && last.r == 1.0f && laneMemory[0].lastMix.l == 1.0f && laneMemory[0].lastMix.r == 1.0f));
 }
 
 void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -365,6 +368,8 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (total == 0 || buffer.getNumChannels() < 1) return;
 
     if (buffer.getNumChannels() < 2) return;      // layouts are stereo out only; nothing sensible to do otherwise
+    inPeak1.store (juce::jmax (inPeak1.load(), buffer.getMagnitude (0, 0, total)));
+    inPeak2.store (getTotalNumInputChannels() == 1 ? 0.0f : juce::jmax (inPeak2.load(), buffer.getMagnitude (1, 0, total)));
     if (getTotalNumInputChannels() == 1)
         buffer.copyFrom (1, 0, buffer, 0, 0, total);   // mono in: same signal on both sides
     else
@@ -412,7 +417,7 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         dryRing.clear();
         auto& m = laneMemory[0];
         m.alignL.reset(); m.alignR.reset();
-        m.last = m.lastSend = { 1.0f, 1.0f };     // so a level that moves now ramps from where it was
+        m.last = m.lastSend = m.lastMix = { 1.0f, 1.0f };     // so a level that moves now ramps from where it was
         m.fresh = false;
         busAlignL.reset(); busAlignR.reset();
     }
@@ -644,11 +649,15 @@ void WorkshopProcessor::addVst3 (int chain, const juce::PluginDescription& d, st
         {
             if (life.expired() || token->abandoned) return;      // too late: the instance is simply discarded
             token->finished = true;
+
+            auto now = d;
+            auto problem = err;
+            juce::VST3PluginFormat vst3;
+            if (inst == nullptr && wsvst3find::describeAgain (now, vst3)) inst = formats.createPluginInstance (now, sr, block, problem);
             loadingMarker().deleteFile();
 
-            if (inst == nullptr) { done (err.isNotEmpty() ? err : "Could not load " + d.name); return; }
-            juce::String problem;
-            auto s = makeVst3Slot (std::move (inst), d, base64State.isNotEmpty() ? &base64State : nullptr, bypassed, problem);
+            if (inst == nullptr) { done (problem.isNotEmpty() ? problem : "Could not load " + d.name); return; }
+            auto s = makeVst3Slot (std::move (inst), now, base64State.isNotEmpty() ? &base64State : nullptr, bypassed, problem);
             if (s == nullptr) { done (problem); return; }
             s->side = juce::jlimit (0, wsroute::kNumSides - 1, side);
             s->pan = juce::jlimit (-1.0f, 1.0f, pan);
@@ -983,21 +992,7 @@ std::unique_ptr<juce::XmlElement> WorkshopProcessor::buildStateXml (bool forRigF
         const auto& ln = lanes[(size_t) i];
         auto* e = root->createNewChildElement ("Lane");
         e->setAttribute ("index", i);
-        e->setAttribute ("input", ln.input.load());
-        e->setAttribute ("level", (double) ln.levelDb.load());
-        e->setAttribute ("pan", (double) ln.pan.load());
-        e->setAttribute ("mute", ln.mute.load() ? 1 : 0);
-        e->setAttribute ("solo", ln.solo.load() ? 1 : 0);
-        e->setAttribute ("invert", ln.invert.load() ? 1 : 0);
-        e->setAttribute ("from", (int) ln.from.load());
-        e->setAttribute ("post", ln.postFader.load() ? 1 : 0);
-        {   // older versions read one source: the first lane cable, else the input
-            int src = -1;
-            for (int k = 0; k < i; ++k) if (wslane::feedsFrom (ln.from.load(), k)) { src = k; break; }
-            e->setAttribute ("source", src);
-        }
-        e->setAttribute ("out", ln.out.load());
-        e->setAttribute ("alignMs", (double) ln.alignMs.load());
+        ln.writeTo (*e, i);
     }
 
     juce::StringArray embedded;
@@ -1092,6 +1087,7 @@ void WorkshopProcessor::handleAsyncUpdate()
             juce::String err;
             loadingMarker().replaceWithText (d.fileOrIdentifier);
             auto inst = formats.createPluginInstance (d, sr, block, err);
+            if (inst == nullptr && wsvst3find::describeAgain (d, vst3)) inst = formats.createPluginInstance (d, sr, block, err);
             loadingMarker().deleteFile();
             if (inst == nullptr) { warnings.add (d.name + ": " + (err.isNotEmpty() ? err : juce::String ("could not be loaded"))); continue; }
             s = makeVst3Slot (std::move (inst), d, &state, byp, err);
@@ -1122,23 +1118,12 @@ void WorkshopProcessor::handleAsyncUpdate()
     for (auto& o : old) o.clear();
 
     // lane mix settings (rigs from before the lanes have none: everything is at its default)
-    for (auto& ln : lanes) ln.setDefaults();
+    for (int i = 0; i < wslane::kNumLanes; ++i) lanes[(size_t) i].setDefaults (i == 0);
     for (auto* e : xml->getChildWithTagNameIterator ("Lane"))
     {
         const int i = e->getIntAttribute ("index", -1);
         if (! juce::isPositiveAndBelow (i, wslane::kNumLanes)) continue;
-        auto& ln = lanes[(size_t) i];
-        ln.input = juce::jlimit (0, wslane::kNumInputs - 1, e->getIntAttribute ("input", wslane::both));
-        ln.levelDb = juce::jlimit (-60.0f, 12.0f, (float) e->getDoubleAttribute ("level", 0.0));
-        ln.pan = juce::jlimit (-1.0f, 1.0f, (float) e->getDoubleAttribute ("pan", 0.0));
-        ln.mute = e->getIntAttribute ("mute", 0) != 0;
-        ln.solo = e->getIntAttribute ("solo", 0) != 0;
-        ln.invert = e->getIntAttribute ("invert", 0) != 0;
-        ln.from = e->hasAttribute ("from") ? ((unsigned) e->getIntAttribute ("from", 1) & ((2u << i) - 1u))
-                                           : wslane::fromSource (juce::jlimit (-1, i - 1, e->getIntAttribute ("source", -1)));
-        ln.postFader = e->getIntAttribute ("post", 0) != 0;
-        ln.out = juce::jlimit (0, wslane::kNumOuts - 1, e->getIntAttribute ("out", wslane::outAuto));
-        ln.alignMs = juce::jlimit (0.0f, wsroute::kMaxAlignMs, (float) e->getDoubleAttribute ("alignMs", 0.0));
+        lanes[(size_t) i].readFrom (*e, i);
     }
 
     if (auto* p = xml->getChildByName (apvts.state.getType().toString()))
@@ -1188,6 +1173,62 @@ bool WorkshopProcessor::loadRigFile (const juce::File& f)
 //==============================================================================
 // TheVirtualPatchbay
 
+void WorkshopProcessor::Lane::writeTo (juce::XmlElement& e, int lane) const
+{
+    const unsigned cables = from.load();
+    juce::StringArray modes;
+    int common = -1;                              // the one mode of all its cables, for versions that had one per lane
+    for (int k = 0; k <= wslane::kNumLanes; ++k)
+    {
+        const int m = cableMode[k].load();
+        modes.add (juce::String (m));
+        if ((cables & (1u << k)) != 0) common = common == -1 || common == m ? m : (int) wslane::both;
+    }
+    e.setAttribute ("input", juce::jmax (0, common));
+    e.setAttribute ("modes", modes.joinIntoString (","));
+    e.setAttribute ("level", (double) levelDb.load());
+    e.setAttribute ("pan", (double) pan.load());
+    e.setAttribute ("mute", mute.load() ? 1 : 0);
+    e.setAttribute ("solo", solo.load() ? 1 : 0);
+    e.setAttribute ("invert", invert.load() ? 1 : 0);
+    e.setAttribute ("from", (int) cables);
+    e.setAttribute ("post", postFader.load() ? 1 : 0);
+    int src = -1;                                 // older versions read one source: the first lane cable, else the input
+    for (int k = 0; k < lane; ++k) if (wslane::feedsFrom (cables, k)) { src = k; break; }
+    e.setAttribute ("source", src);
+    e.setAttribute ("out", out.load());
+    e.setAttribute ("alignMs", (double) alignMs.load());
+    e.setAttribute ("mixMode", mixMode.load());
+    e.setAttribute ("mixLevel", (double) mixLevelDb.load());
+    e.setAttribute ("mixPan", (double) mixPan.load());
+    e.setAttribute ("mixMute", mixMute.load() ? 1 : 0);
+}
+
+void WorkshopProcessor::Lane::readFrom (const juce::XmlElement& e, int lane)
+{
+    auto mode = [] (int m) { return juce::jlimit (0, wslane::kNumInputs - 1, m); };
+    levelDb = juce::jlimit (-60.0f, 12.0f, (float) e.getDoubleAttribute ("level", 0.0));
+    pan = juce::jlimit (-1.0f, 1.0f, (float) e.getDoubleAttribute ("pan", 0.0));
+    mute = e.getIntAttribute ("mute", 0) != 0;
+    solo = e.getIntAttribute ("solo", 0) != 0;
+    invert = e.getIntAttribute ("invert", 0) != 0;
+    from = e.hasAttribute ("from") ? ((unsigned) e.getIntAttribute ("from", 1) & ((2u << lane) - 1u))
+                                   : wslane::fromSource (juce::jlimit (-1, lane - 1, e.getIntAttribute ("source", -1)));
+    postFader = e.getIntAttribute ("post", 0) != 0;
+    out = juce::jlimit (0, wslane::kNumOuts - 1, e.getIntAttribute ("out", wslane::outAuto));
+    alignMs = juce::jlimit (0.0f, wsroute::kMaxAlignMs, (float) e.getDoubleAttribute ("alignMs", 0.0));
+
+    // one mode for the whole lane before every cable had its own: the same on each cable is the same sound
+    input = wslane::both;
+    const auto modes = juce::StringArray::fromTokens (e.getStringAttribute ("modes"), ",", "");
+    for (int k = 0; k <= wslane::kNumLanes; ++k)
+        cableMode[k] = mode (e.hasAttribute ("modes") ? modes[k].getIntValue() : e.getIntAttribute ("input", wslane::both));
+    mixMode = mode (e.getIntAttribute ("mixMode", wslane::both));
+    mixLevelDb = juce::jlimit (-60.0f, 12.0f, (float) e.getDoubleAttribute ("mixLevel", 0.0));
+    mixPan = juce::jlimit (-1.0f, 1.0f, (float) e.getDoubleAttribute ("mixPan", 0.0));
+    mixMute = e.getIntAttribute ("mixMute", 0) != 0;
+}
+
 wslane::Plan WorkshopProcessor::currentPlan() const
 {
     const juce::ScopedLock sl (editLock);
@@ -1206,7 +1247,9 @@ void WorkshopProcessor::applyConfig (int index)
         auto& ln = lanes[(size_t) i];
         ln.from = c.lane[i].from;
         ln.postFader = c.lane[i].postFader;
-        ln.input = c.lane[i].input;
+        ln.input = wslane::both;
+        for (auto& m : ln.cableMode) m = c.lane[i].input;
+        ln.mixMode = wslane::both; ln.mixPan = 0.0f;
         ln.out = c.lane[i].out;
         ln.pan = c.lane[i].pan;
     }
@@ -1230,21 +1273,7 @@ bool WorkshopProcessor::savePatchFile (const juce::File& f) const
         const auto& ln = lanes[(size_t) i];
         auto* e = root.createNewChildElement ("Lane");
         e->setAttribute ("index", i);
-        e->setAttribute ("input", ln.input.load());
-        e->setAttribute ("level", (double) ln.levelDb.load());
-        e->setAttribute ("pan", (double) ln.pan.load());
-        e->setAttribute ("mute", ln.mute.load() ? 1 : 0);
-        e->setAttribute ("solo", ln.solo.load() ? 1 : 0);
-        e->setAttribute ("invert", ln.invert.load() ? 1 : 0);
-        e->setAttribute ("from", (int) ln.from.load());
-        e->setAttribute ("post", ln.postFader.load() ? 1 : 0);
-        {   // older versions read one source: the first lane cable, else the input
-            int src = -1;
-            for (int k = 0; k < i; ++k) if (wslane::feedsFrom (ln.from.load(), k)) { src = k; break; }
-            e->setAttribute ("source", src);
-        }
-        e->setAttribute ("out", ln.out.load());
-        e->setAttribute ("alignMs", (double) ln.alignMs.load());
+        ln.writeTo (*e, i);
     }
     return root.writeTo (f);
 }
@@ -1257,18 +1286,7 @@ bool WorkshopProcessor::loadPatchFile (const juce::File& f)
     {
         const int i = e->getIntAttribute ("index", -1);
         if (! juce::isPositiveAndBelow (i, wslane::kNumLanes)) continue;
-        auto& ln = lanes[(size_t) i];
-        ln.input = juce::jlimit (0, wslane::kNumInputs - 1, e->getIntAttribute ("input", wslane::both));
-        ln.levelDb = juce::jlimit (-60.0f, 12.0f, (float) e->getDoubleAttribute ("level", 0.0));
-        ln.pan = juce::jlimit (-1.0f, 1.0f, (float) e->getDoubleAttribute ("pan", 0.0));
-        ln.mute = e->getIntAttribute ("mute", 0) != 0;
-        ln.solo = e->getIntAttribute ("solo", 0) != 0;
-        ln.invert = e->getIntAttribute ("invert", 0) != 0;
-        ln.from = e->hasAttribute ("from") ? ((unsigned) e->getIntAttribute ("from", 1) & ((2u << i) - 1u))
-                                           : wslane::fromSource (juce::jlimit (-1, i - 1, e->getIntAttribute ("source", -1)));
-        ln.postFader = e->getIntAttribute ("post", 0) != 0;
-        ln.out = juce::jlimit (0, wslane::kNumOuts - 1, e->getIntAttribute ("out", wslane::outAuto));
-        ln.alignMs = juce::jlimit (0.0f, wsroute::kMaxAlignMs, (float) e->getDoubleAttribute ("alignMs", 0.0));
+        lanes[(size_t) i].readFrom (*e, i);
     }
     if (auto* p = apvts.getParameter ("buson"))
         p->setValueNotifyingHost (xml->getIntAttribute ("buson", 1) != 0 ? 1.0f : 0.0f);

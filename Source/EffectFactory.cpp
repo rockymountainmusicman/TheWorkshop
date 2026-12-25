@@ -4,14 +4,14 @@
 namespace
 {
     const EffectInfo kInfo[kNumEffects] = {
-       #define WORKSHOP_EFFECT(Class, id, name, blurb) { id, name, blurb },
+       #define WORKSHOP_EFFECT(Class, id, name, blurb, category) { id, name, blurb, category },
         #include "EffectList.inc"
        #undef WORKSHOP_EFFECT
     };
 
     using Maker = std::unique_ptr<juce::AudioProcessor> (*)();
     const Maker kMake[kNumEffects] = {
-       #define WORKSHOP_EFFECT(Class, id, name, blurb) [] () -> std::unique_ptr<juce::AudioProcessor> { return std::make_unique<Class>(); },
+       #define WORKSHOP_EFFECT(Class, id, name, blurb, category) [] () -> std::unique_ptr<juce::AudioProcessor> { return std::make_unique<Class>(); },
         #include "EffectList.inc"
        #undef WORKSHOP_EFFECT
     };

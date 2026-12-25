@@ -16,6 +16,9 @@
 //   out     Auto: the lane is heard unless a later playing lane takes it as a cable (so A -> B -> C plays only C).
 //           Mix: always heard (with a lane fed from it: wet / dry). Send only: never heard, it only feeds other lanes.
 //
+//   cable   Every cable, also the one to the mix, carries stereo, the mono sum, or one side on both sides (its mode).
+//   mixer   The mix has its own level, pan and mute for each lane, after the lane's own; they never reach the sends.
+//
 //   - A lane plays when it holds at least one effect, when its out is Mix (an empty lane set to Mix is a clean, dry path),
 //     or when it is an empty post-fader send that a later lane listens to (a level / pan stage).
 //     If no lane holds any effect, lane A passes the input straight through
@@ -99,7 +102,11 @@ namespace wslane
 
     struct Mix { int input = both; float levelDb = 0.0f, pan = 0.0f; bool invert = false; unsigned from = kFromInput; int out = outAuto;
                  int alignSamples = 0;     // manual time align of the lane, added after the compensation (not compensated)
-                 bool postFader = false; };  // its sends to other lanes carry its level, pan and polarity (and its mute)
+                 bool postFader = false;   // its sends to other lanes carry its level, pan and polarity (and its mute)
+                 // what each cable in carries, as an Input: [0] the input, [1 + k] lane k. "input" above picks once more from their sum
+                 int cableMode[kNumLanes + 1] {};
+                 // the lane's strip in the mix's mixer
+                 int mixMode = both; float mixLevelDb = 0.0f, mixPan = 0.0f; };
 
     // What plays, and how much each lane is delayed.
     struct LaneState
@@ -108,6 +115,7 @@ namespace wslane
         int  latencyAll = 0;       // every effect in the lane, bypassed or not
         int  latencyActive = 0;    // the effects that are running
         bool mute = false, solo = false;
+        bool mixMute = false;      // muted in the mixer only; its sends carry on
     };
 
     struct Plan
@@ -116,6 +124,7 @@ namespace wslane
         unsigned from[kNumLanes] {};   // its cables after skipping empty lanes (bit 0 = input, 1 + k = lane k)
         int  source[kNumLanes] {};     // the first of them: -1 = the input, -2 = disconnected
         int  feedDelay[kNumLanes][kNumLanes + 1] {};   // [lane][0 = input, 1 + k = lane k]: lines up summed cables
+        int  cableMode[kNumLanes][kNumLanes + 1] {};   // what each of those cables carries (an Input)
         bool heard[kNumLanes] {};      // its output goes to the mix
         bool audible[kNumLanes] {};    // ... and is not muted or hidden by another lane's solo
         bool muted[kNumLanes] {};      // its M button (also silences its post-fader sends)
@@ -149,8 +158,15 @@ namespace wslane
         for (int i = 0; i < kNumLanes; ++i)
         {
             unsigned f = from[i] & kFromInput;
+            if (mix != nullptr) p.cableMode[i][0] = mix[i].cableMode[0];
             for (int k = 0; k < i; ++k)
-                if (feedsFrom (from[i], k)) f |= p.plays[k] ? fromLane (k) : p.from[k];
+            {
+                if (! feedsFrom (from[i], k)) continue;
+                const int mode = mix != nullptr ? mix[i].cableMode[k + 1] : (int) both;
+                const unsigned added = (p.plays[k] ? fromLane (k) : p.from[k]) & ~f;      // around an empty lane, this cable's mode counts
+                for (int j = -1; j < i; ++j) if ((added & fromSource (j)) != 0) p.cableMode[i][j + 1] = mode;
+                f |= added;
+            }
             p.from[i] = f;
             p.source[i] = -2;
             int inAll = 0, inActive = 0;
@@ -188,7 +204,7 @@ namespace wslane
         for (int i = 0; i < kNumLanes; ++i)
         {
             p.muted[i] = s[i].mute;
-            p.audible[i] = p.heard[i] && ! s[i].mute && (! anySolo || s[i].solo);
+            p.audible[i] = p.heard[i] && ! s[i].mute && ! s[i].mixMute && (! anySolo || s[i].solo);
             p.delay[i] = p.heard[i] ? std::max (0, p.latency - pathActive[i]) : 0;
         }
         return p;
@@ -230,7 +246,7 @@ namespace wslane
     struct LaneMemory
     {
         AlignDelay alignL, alignR;
-        Gains last {}, lastSend {};
+        Gains last {}, lastSend {}, lastMix { 1.0f, 1.0f };
         bool wasPlaying = false;
         bool fresh = true;        // first block since prepare(): start at the gains instead of fading in, so the start doesn't depend on the block size
 
@@ -246,7 +262,7 @@ namespace wslane
 
         void prepare()
         {
-            alignL.prepare(); alignR.prepare(); last = lastSend = {}; wasPlaying = false; fresh = true; peak = 0.0f; xy = xx = yy = 0.0; hasRest = false;
+            alignL.prepare(); alignR.prepare(); last = lastSend = {}; lastMix = { 1.0f, 1.0f }; wasPlaying = false; fresh = true; peak = 0.0f; xy = xx = yy = 0.0; hasRest = false;
             for (int k = 0; k <= kNumLanes; ++k) { feedL[k].prepare(); feedR[k].prepare(); feedUsed[k] = false; }
         }
     };
@@ -272,7 +288,7 @@ namespace wslane
         auto feed = [&] (int i, int k, const float* sl, const float* sr, Gains from, Gains to, bool unity)
         {
             const int slot = k + 1;
-            const int d = p.feedDelay[i][slot];
+            const int d = p.feedDelay[i][slot], mode = p.cableMode[i][slot];
             auto& m = mem[i];
             const bool summed = (p.from[i] & ~fromSource (k)) != 0;
             const bool useDelay = summed || d > 0;
@@ -284,7 +300,17 @@ namespace wslane
                 std::copy (sl + s0, sl + s0 + len, tl);
                 std::copy (sr + s0, sr + s0 + len, tr);
                 if (useDelay) { m.feedL[slot].process (tl, len, d); m.feedR[slot].process (tr, len, d); }
-                if (unity)
+                if (mode != both)                       // the source's level and pan first, then what the cable takes of it
+                {
+                    if (! unity)
+                        for (int x = 0; x < len; ++x)
+                        {
+                            const float at = (float) (s0 + x + 1) / (float) n;
+                            tl[x] *= from.l + (to.l - from.l) * at; tr[x] *= from.r + (to.r - from.r) * at;
+                        }
+                    fillInput (mode, tl, tr, tl, tr, len);
+                }
+                if (unity || mode != both)
                     for (int x = 0; x < len; ++x) { laneL[i][s0 + x] += tl[x]; laneR[i][s0 + x] += tr[x]; }
                 else
                 {
@@ -333,6 +359,7 @@ namespace wslane
         std::fill (ioL, ioL + n, 0.0f);
         std::fill (ioR, ioR + n, 0.0f);
 
+        Gains inMix[kNumLanes];                  // what the lane's buffer is played at, for the meters
         for (int i = 0; i < kNumLanes; ++i)
         {
             auto& m = mem[i];
@@ -340,7 +367,7 @@ namespace wslane
             {
                 if (m.wasPlaying) { m.alignL.reset(); m.alignR.reset(); }
                 m.wasPlaying = false;
-                m.last = {};
+                m.last = {}; m.lastMix = { 1.0f, 1.0f };
                 m.peak = 0.0f; m.xy = m.xx = m.yy = 0.0; m.hasRest = false;
                 continue;
             }
@@ -349,8 +376,25 @@ namespace wslane
             m.alignL.process (laneL[i], n, d);
             m.alignR.process (laneR[i], n, d);
             const auto g = gains (mix[i].levelDb, mix[i].pan, mix[i].invert, p.audible[i]);
-            mixInto (laneL[i], laneR[i], ioL, ioR, n, m.fresh ? g : m.last, g);
-            m.last = g;
+            const auto strip = gains (mix[i].mixLevelDb, mix[i].mixPan, false, true);
+            const auto g0 = m.fresh ? g : m.last, strip0 = m.fresh ? strip : m.lastMix;
+            if (mix[i].mixMode == both)
+            {
+                inMix[i] = { g.l * strip.l, g.r * strip.r };
+                mixInto (laneL[i], laneR[i], ioL, ioR, n, { g0.l * strip0.l, g0.r * strip0.r }, inMix[i]);
+            }
+            else                                 // the lane's own level and pan, what the cable takes of that, then the mixer's strip
+            {
+                for (int x = 0; x < n; ++x)
+                {
+                    const float at = (float) (x + 1) / (float) n;
+                    laneL[i][x] *= g0.l + (g.l - g0.l) * at; laneR[i][x] *= g0.r + (g.r - g0.r) * at;
+                }
+                fillInput (mix[i].mixMode, laneL[i], laneR[i], laneL[i], laneR[i], n);
+                inMix[i] = strip;
+                mixInto (laneL[i], laneR[i], ioL, ioR, n, strip0, strip);
+            }
+            m.last = g; m.lastMix = strip;
         }
         for (int i = 0; i < kNumLanes; ++i) mem[i].fresh = false;
 
@@ -361,7 +405,7 @@ namespace wslane
         {
             auto& m = mem[i];
             if (! p.heard[i]) continue;
-            const auto g = m.last;
+            const auto g = inMix[i];
             float pk = 0.0f;
             if (heardCount <= 1)                                        // nothing to compare it with: only its level
             {

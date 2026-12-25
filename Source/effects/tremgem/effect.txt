@@ -1,5 +1,6 @@
 id: tremgem
 class: TremProcessor
 name: Trem~Gem
+category: Modulation and movement
 order: 100
 blurb: Two overlapping, panned tremolos

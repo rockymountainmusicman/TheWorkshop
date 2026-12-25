@@ -2,9 +2,10 @@
 
 One command, with the plugin's repository next to this one:
 
-    python tools/bundle-effect.py ../PreAmble --blurb "Eleven microphone preamps in one"
+    python tools/bundle-effect.py ../PreAmble --blurb "Eleven microphone preamps in one" --category "Preamps and tuner"
 
-It copies the plugin into `Source/effects/<id>` with a small `effect.txt` (id, class, name, description, place in the menu). The build
+It copies the plugin into `Source/effects/<id>` with a small `effect.txt` (id, class, name, description, menu group). The groups are
+in signal order and listed in `Source/EffectFactory.h`; without one the effect goes under *Other*. The build
 looks for those files, so the effect is in the **Add effect** menu after the next build. There is no list to edit. Commit the new folder.
 
 - **Updating** an effect that was added this way: run the same command again, without `--blurb`. Make changes in the plugin's own
@@ -23,4 +24,4 @@ Effects that load an impulse response or a NAM model should implement `Source/As
     cmake --build build --target WorkshopChainBench
 
 Then run it with `--panels` (every effect's panel shows, also when its window is opened again), without anything for CPU use, or
-with `--render`, `--effects` or `--rest` and a folder to compare the sound of two builds. See the top of `tests/ChainBench.cpp`.
+with `--patchbay` and a folder to check the routing and get pictures of it, or with `--render`, `--effects` or `--rest` and a folder to compare the sound of two builds. See the top of `tests/ChainBench.cpp`.

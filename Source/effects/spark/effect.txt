@@ -1,5 +1,6 @@
 id: spark
 class: SparkProcessor
 name: Spark Exciter
+category: Mastering
 order: 120
 blurb: Harmonic exciter

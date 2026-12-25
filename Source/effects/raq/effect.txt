@@ -1,5 +1,6 @@
 id: raq
 class: RaqProcessor
 name: RaQ
+category: EQ
 order: 270
 blurb: Twelve outboard EQs in a four-slot rack: inductor, passive tube, stepped, air, parametric and graphic

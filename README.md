@@ -11,9 +11,9 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 |---|---|
 | NAM Input | Loads a Neural Amp Modeler capture (.nam) with input gain and output level |
 | The U-Tuner | Chromatic tuner with a micro-tune reference, A = 430 to 444 Hz |
-| The King | Dual-channel op-amp overdrive |
+| The Unicycle | Dual-channel op-amp overdrive |
 | Octave Fuzz | Octave-up fuzz with a full-wave rectifier |
-| The Horseman | Clean-blend transparent overdrive |
+| The Unicorn | Clean-blend transparent overdrive |
 | uF76 | Optical compressor with a fast-attack panel |
 | The Steward | VU meter with automatic gain staging and a limiter |
 | The Sculptor | IR loader: mono, stereo or left / right pairs, whole folders of IRs, Start / Length / Size (the time of the IR), attack / decay / gate shaping and a passive-style EQ; the IR is saved inside rigs, sessions and presets |
@@ -142,18 +142,17 @@ lane ever reaches another lane unless you patch it there**. The lanes are mixed,
 * **Moving instances**: drag an effect from the list onto another position (reorder), onto a lane tab, or onto a lane in the patchbay.
   Hold **Ctrl** while dropping to **copy** it instead (a second instance with the same settings, IR and NAM model). Right-click an effect
   for **Move to** / **Copy to**.
-* **TheVirtualPatchbay** (button above the tabs) shows the whole signal path as cables: input, lanes, mix, bus, out. Every lane has:
-  * **In** (the patch button): the lane's cables. Tick *From the input* and / or any earlier lanes; several cables are summed
-    (B and C both into D) and lined up in time. The same menu has **Sends out** (to each later lane) and **To the mix**, so A can
-    send to B, C and the mix at once. Untick a cable, or click a cable in the drawing, to **disconnect** it; a lane with no cable in
-    is silent.
-  * **POST** (send point): off, later lanes get the lane straight after its effects (pre-fader). On, they get it after its level,
-    pan, Ø and mute, so a split panned L64 / R64 keeps its panning when both sides go into one lane. An empty POST lane that feeds
-    another lane works as a level / pan stage.
-  * **Input side**: *Both in*, *Left in*, *Right in*, *Mono sum* (picked from the source).
-  * **Out**: *Auto* (heard unless a later lane takes it as its source), *Mix* (always heard; an **empty lane set to Mix is a dry
-    path**), *Send only* (feeds other lanes, not heard).
-  * **Level** (-inf to +12 dB), **Pan** (balance), **M**ute, **S**olo, **Ø** polarity, and **Edit** (show its effects in the list).
+* **TheVirtualPatchbay** (button above the tabs) shows the whole signal path as cables: input, lanes, mix, bus, out.
+  * **Add a cable**: drag from a round output jack (the input's, or a lane's) onto a later lane or the Mix. The cables that are there
+    stay, so A can feed B, C and the Mix at once. Several cables into one lane are summed and lined up in time.
+  * **Take one out**: click the cable. A lane with no cable in is silent. In a new Workshop only lane A is connected; an effect in
+    lane B, C or D waits for you to draw its cable.
+  * **Stereo or mono**: click the tag on a cable (*ST*) for stereo, mono (left and right together), or the left or right side only.
+  * **The mixer**: click the Mix. Every lane has a strip there with level, pan, mute, solo, stereo / mono and a meter. They change
+    only what the Mix gets, never what a lane sends to other lanes.
+  * On each lane's box: **Level** (-inf to +12 dB), **Pan** (balance), **M**ute, **S**olo, **Ø** polarity, and **Edit** (show its effects
+    in the list). With **POST** on (the default) they go along on every cable, so B panned left and C panned right stay apart when both
+    go into D. With POST off, later lanes get the lane straight after its effects. An empty POST lane is a level / pan stage.
   * **ALIGN** (0 to 20 ms, ms and samples, not compensated) to slide the whole lane against the others.
   * A **level meter** (the lane in the mix) and a **PHASE** bar: how well the lane lines up with everything else that is heard, from
     -1 (cancelling, red) through 0 to +1 (in phase, green). To line up two captures or mics, play something with a clear attack and
@@ -161,7 +160,7 @@ lane ever reaches another lane unless you patch it there**. The lanes are mixed,
     press Ø.
 * **Configurations** (patchbay menu): *Parallel*, *Series A > B > C > D*, *L / R captures* (A = left input played left, B = right input
   played right), *L / R rigs in series*, *Wide double*, *Split after A*, *Wet / dry*, *Dry + effect sends*, *Split A > B + C > D* (input 1 into A,
-  A split into B and C post-fader at L64 / R64, both summed into D, D to the mix: for example A = Tuner, The King, NAM; D = The80s,
+  A split into B and C post-fader at L64 / R64, both summed into D, D to the mix: for example A = Tuner, The Unicycle, NAM; D = The80s,
   MagVibe, TheWyde; bus = TheDarkOne, The Steward). **Save this routing...**
   keeps your own in `AppData/Roaming/The Workshop/Patchbay` (*.wpatch*: the lanes' routing and mix, not the effects). The routing is
   also saved with every rig and session.

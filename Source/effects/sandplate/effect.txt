@@ -1,6 +1,7 @@
 id: sandplate
 class: SandPlateProcessor
 name: Sand Plate
+category: Modulation and movement
 order: 300
 blurb: Tremolo and phase in space: two horns travel over a vibrating brass plate, tempo synced or free
 data: SandPlateData

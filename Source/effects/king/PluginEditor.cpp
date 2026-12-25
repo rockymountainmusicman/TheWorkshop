@@ -35,6 +35,7 @@ TheKingEditor::TheKingEditor (TheKingProcessor& p)
 
         for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
 
+        // "The King" was this pedal's first name: presets people saved are in the folder of that name
         presets = std::make_unique<ufx::PresetBar> (processor, "The King", factory, [this] (int i) { processor.applyPreset (i); });
 
         content.addAndMakeVisible (*presets);
@@ -119,7 +120,7 @@ void TheKingEditor::paint (juce::Graphics& g)
     auto header = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (20).removeFromTop (44);
     g.setColour (gold);
     g.setFont (juce::FontOptions (30.0f, juce::Font::bold));
-    g.drawText ("THE KING", header.removeFromLeft (300), juce::Justification::centredLeft);
+    g.drawText ("THE UNICYCLE", header.removeFromLeft (300), juce::Justification::centredLeft);
 
     for (const auto& r : panels)
     {

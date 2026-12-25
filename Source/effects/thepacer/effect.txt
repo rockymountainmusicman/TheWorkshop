@@ -1,5 +1,6 @@
 id: pacer
 class: ThePacerProcessor
 name: ThePacer
+category: Modulation and movement
 order: 190
 blurb: Seven panning machines: rotation table, space desk, quad joystick, pedal, opto, VCA, triggered

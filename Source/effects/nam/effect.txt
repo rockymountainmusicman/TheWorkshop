@@ -1,5 +1,6 @@
 id: nam
 class: NamFxProcessor
 name: NAM Input
+category: Amps and captures
 order: 10
 blurb: Neural Amp Modeler (.nam) capture loader

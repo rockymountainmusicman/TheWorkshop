@@ -76,6 +76,41 @@ int main()
         CHECK (e < 1e-5f, "lanes are not isolated (%g)", e);
     }
 
+    // cables that carry stereo, mono or one side, after the source lane's pan; and the mixer's strips, which the sends never hear
+    {
+        auto pass = [] (int, float*, float*, int) {};
+        auto worst = [] (const std::vector<float>& x, auto want) { float e = 0; for (size_t i = 512; i < x.size(); ++i) e = std::max (e, std::abs (x[i] - want (i))); return e; };
+        for (int mode = 0; mode < kNumInputs; ++mode)
+        {
+            Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L, R0 = R;
+            // A splits into B (left) and C (right); both feed D, C's cable in this mode; only D is heard
+            for (auto& s : r.st) s.numSlots = 1;
+            r.mix[1].from = r.mix[2].from = fromLane (0); r.mix[3].from = fromLane (1) | fromLane (2);
+            r.mix[1].pan = -1.0f; r.mix[2].pan = 1.0f; r.mix[1].postFader = r.mix[2].postFader = true;
+            r.mix[3].cableMode[3] = mode;
+            r.run (L, R, pass);
+            const float cl = mode == rightIn ? 1.0f : mode == monoSum ? 0.5f : 0.0f, cr = mode == leftIn ? 0.0f : mode == monoSum ? 0.5f : 1.0f;
+            const float e = std::max (worst (L, [&] (size_t i) { return L0[i] + cl * R0[i]; }), worst (R, [&] (size_t i) { return cr * R0[i]; }));
+            CHECK (e < 1e-5f, "split A > B + C > D, C's cable as %s (%g)", inputName (mode), e);
+        }
+        {
+            Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L, R0 = R;
+            r.st[0].numSlots = r.st[1].numSlots = 1;
+            r.mix[1].from = fromLane (0); r.mix[0].out = outMix; r.mix[0].postFader = true;
+            r.mix[0].mixLevelDb = -6.0206f; r.mix[0].mixPan = -1.0f;                      // A at half, left; B hears all of A
+            r.mix[1].mixMode = monoSum;
+            r.run (L, R, pass);
+            const float e = std::max (worst (L, [&] (size_t i) { return 0.5f * L0[i] + 0.5f * (L0[i] + R0[i]); }), worst (R, [&] (size_t i) { return 0.5f * (L0[i] + R0[i]); }));
+            CHECK (e < 1e-4f, "the mixer's level, pan and mono (%g)", e);
+            signal (L, R);
+            Rig m; m.st[0].numSlots = m.st[1].numSlots = 1; m.st[0].mixMute = true;
+            m.mix[1].from = fromLane (0); m.mix[0].out = outMix; m.mix[0].postFader = true;
+            m.run (L, R, pass);
+            const float em = worst (L, [&] (size_t i) { return L0[i]; });
+            CHECK (em < 1e-5f, "a lane muted in the mixer still feeds the next one (%g)", em);
+        }
+    }
+
     // mute and solo
     {
         Rig r; std::vector<float> L, R; signal (L, R); auto L0 = L;

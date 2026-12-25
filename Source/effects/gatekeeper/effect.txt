@@ -1,5 +1,6 @@
 id: gatekeeper
 class: GateKeeperProcessor
 name: GateKeeper
+category: Noise and gate
 order: 240
 blurb: Gate, expander and ducker: hysteresis, hold, lookahead, sidechain filters and listen, live display

@@ -1,5 +1,6 @@
 id: tuner
 class: TunerFxProcessor
 name: The U-Tuner
+category: Preamps and tuner
 order: 20
 blurb: Chromatic tuner with micro-tune reference (A = 430-444 Hz)

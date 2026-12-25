@@ -213,6 +213,11 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     inputBox.addItemList ({ "Input 1", "Input 2", "Inputs 1+2" }, 1);
     inputBox.setTooltip ("Input 1: left only (on both sides).  Input 2: right only (on both sides).  Inputs 1+2: both as they are.");
     content.addAndMakeVisible (inputBox);
+    inMeter1.setTooltip ("What comes in on input 1");
+    inMeter2.setTooltip ("What comes in on input 2");
+    inMeter1.tag = "1"; inMeter2.tag = "2";
+    content.addAndMakeVisible (inMeter1);
+    content.addAndMakeVisible (inMeter2);
     inputAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "inputsel", inputBox);
 
     content.addAndMakeVisible (gateOn);
@@ -483,6 +488,8 @@ void WorkshopEditor::timerCallback()
     updateStatus();
 
     meterL.tick (processor.peakL.exchange (0.0f));
+    inMeter1.tick (processor.inPeak1.exchange (0.0f));
+    inMeter2.tick (processor.inPeak2.exchange (0.0f));
     meterR.tick (processor.peakR.exchange (0.0f));
 }
 
@@ -819,8 +826,17 @@ void WorkshopEditor::showFolderMenu()
 void WorkshopEditor::showAddMenu()
 {
     juce::PopupMenu m;
-    for (int i = 0; i < kNumEffects; ++i)
-        m.addItem (i + 1, juce::String (effectInfo ((EffectType) i).name) + "   -   " + effectInfo ((EffectType) i).blurb);
+    m.addSectionHeader ("Our effects, in signal order");
+    auto categories = effectCategories();
+    for (int i = 0; i < kNumEffects; ++i) categories.addIfNotAlreadyThere (effectInfo ((EffectType) i).category);
+    for (auto& category : categories)
+    {
+        juce::PopupMenu group;
+        for (int i = 0; i < kNumEffects; ++i)
+            if (category == effectInfo ((EffectType) i).category)
+                group.addItem (i + 1, juce::String (effectInfo ((EffectType) i).name) + "   -   " + effectInfo ((EffectType) i).blurb);
+        if (group.getNumItems() > 0) m.addSubMenu (category, group);
+    }
     m.addSeparator();
     m.addItem (1000, "VST3 plugin...");
     m.addItem (1001, processor.scanning.load() ? "Stop VST3 scan" : "Scan for VST3 plugins");
@@ -973,12 +989,16 @@ void WorkshopEditor::layout()
         auto r = stripArea.reduced (12, 8);
         inputLabel.setBounds (r.removeFromLeft (54));
         inputBox.setBounds (r.removeFromLeft (130));
-        r.removeFromLeft (28);
+        r.removeFromLeft (10);
+        auto ins = r.removeFromLeft (92).withSizeKeepingCentre (92, 24);
+        inMeter1.setBounds (ins.removeFromTop (11));
+        inMeter2.setBounds (ins.removeFromBottom (11));
+        r.removeFromLeft (18);
         gateOn.setBounds (r.removeFromLeft (64));
         gateLed.setBounds (r.removeFromLeft (24).withSizeKeepingCentre (22, 22));
         r.removeFromLeft (20);
-        gateThrL.setBounds (r.removeFromLeft (78));  gateThr.setBounds (r.removeFromLeft (250));  r.removeFromLeft (14);
-        gateHoldL.setBounds (r.removeFromLeft (44)); gateHold.setBounds (r.removeFromLeft (200)); r.removeFromLeft (14);
+        gateThrL.setBounds (r.removeFromLeft (78));  gateThr.setBounds (r.removeFromLeft (200));  r.removeFromLeft (14);
+        gateHoldL.setBounds (r.removeFromLeft (44)); gateHold.setBounds (r.removeFromLeft (180)); r.removeFromLeft (14);
         gateRelL.setBounds (r.removeFromLeft (66));  gateRel.setBounds (r.removeFromLeft (220));
     }
     area.removeFromTop (8);

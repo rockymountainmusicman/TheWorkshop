@@ -1,5 +1,6 @@
 id: king
 class: TheKingProcessor
-name: The King
+name: The Unicycle
+category: Drive pedals
 order: 30
 blurb: Dual-channel op-amp overdrive

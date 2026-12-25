@@ -1,5 +1,6 @@
 id: g7
 class: TheG7Processor
 name: TheG7
+category: EQ
 order: 160
 blurb: 7-band graphic EQ, vintage guitar layout (100 Hz - 6.4 kHz, +/-15)

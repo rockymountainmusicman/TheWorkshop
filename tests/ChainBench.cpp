@@ -7,8 +7,11 @@
 //   WorkshopChainBench --effects DIR   each effect's output by itself, to compare two builds
 //   WorkshopChainBench --state [SECONDS]   plays a chain while its settings are read, as a host's undo and auto save do; fails if a block
 //                                      came out without its effects
+//   WorkshopChainBench --patchbay DIR  checks the routing the patchbay makes, and draws it into DIR (needs a screen)
+//   WorkshopChainBench --renamed VST3  a session that knows this VST3 by an old name still loads it (not The Workshop itself)
 //   WorkshopChainBench --render DIR    writes the output of a set of rigs as raw floats; compare two builds with cmp
 #include "PluginProcessor.h"
+#include "PatchbayView.h"
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -76,6 +79,9 @@ int add (WorkshopProcessor& w, int chain, const char* id)
 }
 void param (WorkshopProcessor& w, const char* id, float v) { auto* p = w.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); }
 
+// The rigs below were written when every lane started on the input and sent before its fader; this keeps them comparable.
+void allOnInput (WorkshopProcessor& w) { for (int i = 0; i < wslane::kNumLanes; ++i) { w.getLane (i).from = wslane::kFromInput; w.getLane (i).postFader = false; } }
+
 using Setup = std::function<void (WorkshopProcessor&)>;
 struct Rig { const char* name; Setup setup; };
 const std::vector<Rig>& rigs()
@@ -132,7 +138,7 @@ int main (int argc, char** argv)
         {
             WorkshopProcessor w;
             w.setPlayConfigDetails (2, 2, kRate, block);
-            rig.setup (w);
+            allOnInput (w); rig.setup (w);
             w.prepareToPlay (kRate, block);
             juce::MidiBuffer midi;
             auto out = audio;
@@ -155,6 +161,89 @@ int main (int argc, char** argv)
             for (int c = 0; c < 2; ++c) o.write (out.getReadPointer (c), sizeof (float) * (size_t) out.getNumSamples());
         }
         return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[1]) == "--patchbay")   // --patchbay DIR: pictures of the patchbay and its mixer, and of a rig with a split
+    {
+        const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
+        dir.createDirectory();
+        WorkshopProcessor w;
+        w.setPlayConfigDetails (2, 2, kRate, block);
+        w.prepareToPlay (kRate, block);
+        WorkshopPatchbayView v (w);
+        v.setBounds (0, 0, 976, 680);
+        v.addToDesktop (0); v.setVisible (true);
+        juce::MidiBuffer midi;
+        auto shot = [&] (const char* name)
+        {
+            for (int at = 0; at + block < audio.getNumSamples() / 4; at += block)
+            {
+                juce::AudioBuffer<float> b (2, block);
+                for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, audio, c, at, block);
+                w.processBlock (b, midi);
+            }
+            v.refresh();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+            auto f = dir.getChildFile (juce::String (name) + ".png"); f.deleteFile();
+            juce::FileOutputStream o (f);
+            juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), o);
+        };
+        int bad = 0;
+        auto check = [&] (bool ok, const char* what) { std::printf ("%s  %s\n", ok ? "ok   " : "WRONG", what); if (! ok) ++bad; };
+        constexpr int mixTo = WorkshopPatchbayView::kMix;
+        shot ("1-new");
+        check (v.isConnected (-1, 0) && ! v.isConnected (-1, 1) && ! v.isConnected (-1, 2) && ! v.isConnected (-1, 3), "only lane A starts on the input");
+        add (w, 0, "king"); add (w, 2, "bulbs"); add (w, 3, "wyde"); add (w, 4, "the80s");
+        v.refresh();
+        check (! v.isConnected (-1, 1) && ! v.isConnected (0, 1), "an effect in lane B does not connect it");
+        v.connect (0, 1, true); v.connect (0, 2, true);
+        check (v.isConnected (0, 1) && v.isConnected (0, 2) && v.isConnected (0, mixTo), "A feeds B and C and still goes to the mix");
+        v.connect (1, 3, true); v.connect (2, 3, true);
+        for (int k : { 0, 1, 2 }) v.connect (k, mixTo, false);
+        w.getLane (1).pan = -1.0f; w.getLane (2).pan = 1.0f;
+        check (v.isConnected (1, 3) && v.isConnected (2, 3) && v.isConnected (3, mixTo) && ! v.isConnected (1, mixTo), "B and C feed D, and only D goes to the mix");
+        check (! v.canConnect (3, 0) && ! v.canConnect (-1, mixTo), "no loops, and the input has no cable to the mix");
+        w.getLane (3).cableMode[2] = wslane::monoSum;
+        shot ("2-split");
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> ed (w.createEditor());
+            ed->addToDesktop (0); ed->setVisible (true);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+            auto f = dir.getChildFile ("4-window.png"); f.deleteFile();
+            juce::FileOutputStream o (f);
+            juce::PNGImageFormat().writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds()), o);
+        }
+        juce::MemoryBlock state; w.getStateInformation (state);
+        WorkshopProcessor w2; w2.setStateInformation (state.getData(), (int) state.getSize());
+        bool same = true;
+        for (int i = 0; i < wslane::kNumLanes; ++i)
+        {
+            const auto a = w.getLane (i).mix(), c = w2.getLane (i).mix();
+            same = same && a.from == c.from && a.out == c.out && a.pan == c.pan && a.postFader == c.postFader && a.mixMode == c.mixMode;
+            for (int k = 0; k <= wslane::kNumLanes; ++k) same = same && a.cableMode[k] == c.cableMode[k];
+        }
+        check (same, "the routing comes back with the session");
+        {
+            // a session from before cables had modes: B on the right input, sending before its fader
+            juce::XmlElement old ("WorkshopState");
+            auto* e = old.createNewChildElement ("Lane");
+            e->setAttribute ("index", 1); e->setAttribute ("input", (int) wslane::rightIn); e->setAttribute ("from", 1); e->setAttribute ("pan", 0.5);
+            juce::MemoryBlock mb; juce::AudioProcessor::copyXmlToBinary (old, mb);
+            WorkshopProcessor w3; w3.setStateInformation (mb.getData(), (int) mb.getSize());
+            const auto b = w3.getLane (1).mix();
+            check (b.cableMode[0] == wslane::rightIn && b.input == wslane::both && b.from == wslane::kFromInput && ! b.postFader && b.pan == 0.5f
+                   && b.mixMode == wslane::both && b.mixLevelDb == 0.0f, "an older session keeps its input side and routing");
+        }
+        {
+            WorkshopProcessor w4; WorkshopPatchbayView e (w4);
+            e.connect (0, 1, true); e.connect (1, 3, true);
+            check (w4.getLane (1).out.load() != wslane::outMix, "wiring an empty lane does not add a dry copy to the mix");
+        }
+        for (int k : { 0, 1, 2 }) v.connect (k, mixTo, true);
+        w.getLane (1).mixPan = -0.64f; w.getLane (2).mixPan = 0.64f; w.getLane (1).mixLevelDb = -6.0f; w.getLane (0).mixMute = true;
+        v.setMixerShown (true);
+        shot ("3-mixer");
+        return bad;
     }
 
     if (argc > 2 && juce::String (argv[1]) == "--effects")    // --effects DIR: each effect by itself, as it opens
@@ -264,6 +353,36 @@ int main (int argc, char** argv)
         return skippedInAll == 0 ? 0 : 1;
     }
 
+    if (argc > 2 && juce::String (argv[1]) == "--renamed")
+    {
+        const juce::File file (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[2])));
+        juce::VST3PluginFormat vst3;
+        juce::OwnedArray<juce::PluginDescription> found;
+        vst3.findAllTypesForFile (found, file.getFullPathName());
+        if (found.isEmpty()) { std::printf ("FAIL   no plugin in %s\n", argv[2]); return 1; }
+
+        bool ok = true;
+        for (const bool renamed : { false, true })
+        {
+            auto d = *found[0];
+            if (renamed) d.name = d.descriptiveName = "Its Old Name";
+            juce::XmlElement session ("WorkshopState");
+            auto* e = session.createNewChildElement ("Slot");
+            e->setAttribute ("type", "vst3");
+            e->addChildElement (d.createXml().release());
+            juce::MemoryBlock mb;
+            juce::AudioProcessor::copyXmlToBinary (session, mb);
+            WorkshopProcessor w;
+            w.prepareToPlay (48000.0, 512);
+            w.setStateInformation (mb.getData(), (int) mb.getSize());
+            const bool there = w.getNumSlots (0) == 1;
+            std::printf ("%s   %s, saved under %s\n", there ? "ok  " : "FAIL", found[0]->name.toRawUTF8(), renamed ? "an old name" : "its own name");
+            if (! there) std::printf ("       %s\n", w.getStatus().toRawUTF8());
+            ok = ok && there;
+        }
+        return ok ? 0 : 1;
+    }
+
     if (argc > 1 && juce::String (argv[1]) == "--panels")
     {
         // every effect's panel has to be there: added while the window is open, after another slot, and in a reopened window
@@ -348,7 +467,7 @@ int main (int argc, char** argv)
     {
         WorkshopProcessor w;
         w.setPlayConfigDetails (2, 2, kRate, block);
-        rig.setup (w);
+        allOnInput (w); rig.setup (w);
         w.prepareToPlay (kRate, block);
         line (rig.name, cost (w, audio, block, 3.0), block);
         line (juce::String (rig.name) + ", silence", cost (w, silence, block, 6.0), block);

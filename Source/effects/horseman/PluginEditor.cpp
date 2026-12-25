@@ -100,7 +100,7 @@ void TheHorsemanEditor::paint (juce::Graphics& g)
     auto header = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (20).removeFromTop (44);
     g.setColour (accent);
     g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
-    g.drawText ("THE HORSEMAN", header.removeFromLeft (280), juce::Justification::centredLeft);
+    g.drawText ("THE UNICORN", header.removeFromLeft (280), juce::Justification::centredLeft);
 
     g.setColour (juce::Colour (0x14ffffff));
     g.fillRoundedRectangle (panel.toFloat(), 10.0f);

@@ -38,12 +38,33 @@ public:
         std::atomic<bool>  postFader { false };    // its sends to later lanes carry its level, pan, polarity and mute
         std::atomic<int>   out { wslane::outAuto };
         std::atomic<float> alignMs { 0.0f };       // manual time align of the whole lane, 0 .. 20 ms (not compensated)
-        void setDefaults() { input = wslane::both; levelDb = 0.0f; pan = 0.0f; mute = false; solo = false; invert = false; from = wslane::kFromInput; postFader = false; out = wslane::outAuto; alignMs = 0.0f; }
+        std::atomic<int>   cableMode[wslane::kNumLanes + 1] {};       // what each cable in carries (wslane::Input): [0] the input, 1 + k = lane k
+        // its strip in the mix's mixer: only what the mix gets, never what other lanes get
+        std::atomic<int>   mixMode { wslane::both };
+        std::atomic<float> mixLevelDb { 0.0f }, mixPan { 0.0f };
+        std::atomic<bool>  mixMute { false };
+
+        // A new Workshop: only lane A is connected; the others wait for a cable. Level and pan go along on every cable.
+        void setDefaults (bool first)
+        {
+            input = wslane::both; levelDb = 0.0f; pan = 0.0f; mute = false; solo = false; invert = false;
+            from = first ? wslane::kFromInput : 0u; postFader = true; out = wslane::outAuto; alignMs = 0.0f;
+            for (auto& m : cableMode) m = wslane::both;
+            mixMode = wslane::both; mixLevelDb = 0.0f; mixPan = 0.0f; mixMute = false;
+        }
+        void writeTo (juce::XmlElement&, int lane) const;      // sessions, rigs and saved routings
+        void readFrom (const juce::XmlElement&, int lane);
 
         // meters for the patchbay (audio thread writes, editor reads)
         std::atomic<float> peak { 0.0f }, correlation { 0.0f };
         std::atomic<bool>  hasRest { false };      // other lanes are heard, so the correlation means something
-        wslane::Mix mix() const { return { input.load(), levelDb.load(), pan.load(), invert.load(), from.load(), out.load(), 0, postFader.load() }; }
+        wslane::Mix mix() const
+        {
+            wslane::Mix m { input.load(), levelDb.load(), pan.load(), invert.load(), from.load(), out.load(), 0, postFader.load() };
+            for (int k = 0; k <= wslane::kNumLanes; ++k) m.cableMode[k] = cableMode[k].load();
+            m.mixMode = mixMode.load(); m.mixLevelDb = mixLevelDb.load(); m.mixPan = mixPan.load();
+            return m;
+        }
     };
     Lane& getLane (int lane) { return lanes[(size_t) juce::jlimit (0, wslane::kNumLanes - 1, lane)]; }
 
@@ -166,6 +187,7 @@ public:
     // output meters (audio thread writes, editor reads with exchange (0))
     std::atomic<float> peakL { 0.0f }, peakR { 0.0f };
     std::atomic<bool>  gateIsOpen { true };     // for the editor's gate light
+    std::atomic<float> inPeak1 { 0.0f }, inPeak2 { 0.0f };   // each input by itself, before the input choice and the gate
 
 private:
     void handleAsyncUpdate() override;
