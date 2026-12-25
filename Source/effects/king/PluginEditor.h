@@ -4,7 +4,8 @@
 #include "Look.h"
 #include "UserPresets.h"
 
-class TheKingEditor : public juce::AudioProcessorEditor
+class TheKingEditor : public juce::AudioProcessorEditor,
+                      private juce::Timer
 {
 public:
     explicit TheKingEditor (TheKingProcessor&);
@@ -14,6 +15,8 @@ public:
     void resized() override;
 
 private:
+    void timerCallback() override;
+    float shownKept[2] {};
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
 
     struct Strip

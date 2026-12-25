@@ -28,6 +28,12 @@ TheKingEditor::TheKingEditor (TheKingProcessor& p)
     for (auto& st : strips)
         for (auto* sl : { &st.gain, &st.tone, &st.pres, &st.vol })
             tenScale (*sl);
+    for (int i = 0; i < 2; ++i)
+    {
+        strips[i].vol.textFromValueFunction = [this, i] (double v) { return processor.volumeText (i, v); };
+        strips[i].vol.updateText();
+    }
+    startTimerHz (5);
 
     {
 
@@ -47,6 +53,17 @@ TheKingEditor::TheKingEditor (TheKingProcessor& p)
     setResizeLimits (baseW * 2 / 3, baseH * 2 / 3, baseW * 2, baseH * 2);
     getConstrainer()->setFixedAspectRatio ((double) baseW / (double) baseH);
     setSize (baseW, baseH);
+}
+
+// An old song can be louder than 10: its value box says by how much.
+void TheKingEditor::timerCallback()
+{
+    for (int i = 0; i < 2; ++i)
+        if (const float k = processor.getKeptDb (i); k != shownKept[i])
+        {
+            shownKept[i] = k;
+            strips[i].vol.updateText();
+        }
 }
 
 TheKingEditor::~TheKingEditor()

@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "dsp/VolumeTaper.h"
 
 using APF = juce::AudioParameterFloat;
 using APC = juce::AudioParameterChoice;
@@ -59,8 +60,8 @@ king::ChannelParams TheKingProcessor::readParams (int ch) const
     p.gain     = apvts.getRawParameterValue ("gain" + n)->load();
     p.tone     = apvts.getRawParameterValue ("tone" + n)->load();
     p.presence = apvts.getRawParameterValue ("pres" + n)->load();
-    p.volume   = apvts.getRawParameterValue ("vol" + n)->load();
     p.clipMode = (int) apvts.getRawParameterValue ("clip" + n)->load();
+    p.volume   = king::circuitVolume (apvts.getRawParameterValue ("vol" + n)->load(), p.clipMode, keptDb[ch].load());
     return p;
 }
 
@@ -118,17 +119,17 @@ namespace
                          { "gain2", g2 }, { "tone2", t2 }, { "pres2", p2 }, { "vol2", v2 }, { "clip2", (float) c2 } } };
     }
 
-    // clip: 0 Off, 1 Soft, 2 Hard, 3 Asymmetric
+    // clip: 0 Off, 1 Soft, 2 Hard, 3 Asymmetric. No preset starts with a volume above 12 o'clock.
     const std::vector<Preset>& presetTable()
     {
         static const std::vector<Preset> t {
             makeKing ("Default",          0.50f, 0.70f, 0.50f, 0.50f, 1,   0.50f, 0.70f, 0.50f, 0.50f, 1),
-            makeKing ("Edge of Breakup",  0.30f, 0.60f, 0.50f, 0.60f, 1,   0.30f, 0.60f, 0.50f, 0.60f, 1),
-            makeKing ("Crunch",           0.55f, 0.60f, 0.50f, 0.55f, 1,   0.55f, 0.60f, 0.50f, 0.55f, 1),
+            makeKing ("Edge of Breakup",  0.30f, 0.60f, 0.50f, 0.50f, 1,   0.30f, 0.60f, 0.50f, 0.50f, 1),
+            makeKing ("Crunch",           0.55f, 0.60f, 0.50f, 0.50f, 1,   0.55f, 0.60f, 0.50f, 0.50f, 1),
             makeKing ("Hard Rock",        0.70f, 0.65f, 0.60f, 0.50f, 2,   0.70f, 0.65f, 0.60f, 0.50f, 2),
-            makeKing ("Asymmetric Fuzz",  0.85f, 0.55f, 0.40f, 0.45f, 3,   0.85f, 0.55f, 0.40f, 0.45f, 3),
-            makeKing ("Clean Boost",      0.15f, 0.70f, 0.50f, 0.70f, 0,   0.15f, 0.70f, 0.50f, 0.70f, 0),
-            makeKing ("Rhythm + Lead",    0.45f, 0.60f, 0.50f, 0.55f, 1,   0.80f, 0.70f, 0.65f, 0.50f, 2),
+            makeKing ("Asymmetric Fuzz",  0.85f, 0.55f, 0.40f, 0.50f, 3,   0.85f, 0.55f, 0.40f, 0.50f, 3),
+            makeKing ("Clean Boost",      0.15f, 0.70f, 0.50f, 0.50f, 0,   0.15f, 0.70f, 0.50f, 0.50f, 0),
+            makeKing ("Rhythm + Lead",    0.45f, 0.60f, 0.50f, 0.50f, 1,   0.80f, 0.70f, 0.65f, 0.50f, 2),
         };
         return t;
     }
@@ -146,6 +147,7 @@ void TheKingProcessor::applyPreset (int index)
 {
     const auto& t = presetTable();
     if (! juce::isPositiveAndBelow (index, (int) t.size())) return;
+    for (auto& k : keptDb) k = 0.0f;
     for (const auto& kv : t[(size_t) index].values)
         if (auto* p = apvts.getParameter (kv.first))
             p->setValueNotifyingHost (p->convertTo0to1 (kv.second));
@@ -156,13 +158,44 @@ juce::AudioProcessorEditor* TheKingProcessor::createEditor() { return new TheKin
 void TheKingProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     if (auto xml = apvts.copyState().createXml())
+    {
+        xml->setAttribute ("volumescale", 2);
+        xml->setAttribute ("kept1", (double) keptDb[0].load());
+        xml->setAttribute ("kept2", (double) keptDb[1].load());
         copyXmlToBinary (*xml, dest);
+    }
 }
 
 void TheKingProcessor::setStateInformation (const void* data, int size)
 {
-    if (auto xml = getXmlFromBinary (data, size))
-        if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    auto xml = getXmlFromBinary (data, size);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
+
+    // a session or preset from before the volume knob's new taper (dsp/VolumeTaper.h): same loudness, new knob position
+    const bool oldVolume = xml->getIntAttribute ("volumescale", 1) < 2;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const auto n = juce::String (ch + 1);
+        if (! oldVolume)
+        {
+            keptDb[ch] = juce::jlimit (0.0f, 40.0f, (float) xml->getDoubleAttribute ("kept" + n, 0.0));
+            continue;
+        }
+        const auto* clip = xml->getChildByAttribute ("id", "clip" + n);
+        auto* vol = xml->getChildByAttribute ("id", "vol" + n);
+        if (vol == nullptr) { vol = xml->createNewChildElement ("PARAM"); vol->setAttribute ("id", "vol" + n); }
+        const auto now = king::convertOldVolume (vol->getDoubleAttribute ("value", 0.5),
+                                                 clip != nullptr ? (int) clip->getDoubleAttribute ("value", 1.0) : 1);
+        vol->setAttribute ("value", now.knob);
+        keptDb[ch] = (float) now.keptDb;
+    }
+    apvts.replaceState (juce::ValueTree::fromXml (*xml));
+}
+
+juce::String TheKingProcessor::volumeText (int ch, double knob) const
+{
+    const auto kept = keptDb[ch].load() * (float) king::keptShare (knob);
+    const auto text = juce::String (knob * 10.0, 1);
+    return kept < 0.05f ? text : text + " +" + juce::String (kept, 1);
 }
 

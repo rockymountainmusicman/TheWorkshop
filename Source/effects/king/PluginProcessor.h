@@ -39,11 +39,16 @@ public:
     juce::String getPresetName (int index) const;
     void applyPreset (int index);
 
+    // what the volume knob's value box shows, and how much louder than 10 an old song is (0 for anything new)
+    juce::String volumeText (int channel, double knob) const;
+    float getKeptDb (int channel) const { return keptDb[channel].load(); }
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
 private:
     static constexpr int subBlock = 16;      // samples between control updates
 
+    std::atomic<float> keptDb[2] { 0.0f, 0.0f };   // old songs louder than the volume knob now goes (dsp/VolumeTaper.h)
     king::ChannelParams readParams (int channel) const;
 
     king::KingChannel channels[2];
