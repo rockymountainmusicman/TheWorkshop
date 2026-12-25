@@ -61,10 +61,6 @@ public:
     std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
 
     enum EqPlace { eqOff, eqBefore, eqAfter, eqBoth };
-    // How strong the guitar is where it enters the amp model. Captures are made with a test signal that peaks near full
-    // scale, so above that the model is guessing, and far below it the amp hardly works.
-    static constexpr float kQuietDb = -24.0f, kHotDb = -1.0f;
-
     bool isMatching() const { return matching.load(); }        // Match Level is still listening
     void matchAgain() { rematch = true; }
 
