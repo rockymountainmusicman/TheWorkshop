@@ -1,114 +1,116 @@
 #include "PluginEditor.h"
 
-namespace
-{
-    const juce::Colour accent { 0xff3fc1a5 };
-    const juce::Colour paper  { 0xfff1e6c4 };   // warm meter face
-    const juce::Colour ink    { 0xff2a2620 };
-    const juce::Colour red    { 0xffc0392b };
-}
+using namespace steward::colour;
 
 //==============================================================================
-void VuFace::paint (juce::Graphics& g)
+namespace
 {
-    auto f = getLocalBounds().toFloat().reduced (2.0f);
+    constexpr float halfAngle = 36.0f * juce::MathConstants<float>::pi / 180.0f;
+    constexpr float frame = 6.0f;
 
-    // housing and face
-    g.setColour (juce::Colour (0xff0b0b0d));
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
-    g.setGradientFill (juce::ColourGradient (paper.brighter (0.15f), f.getCentreX(), f.getY(),
-                                             paper.darker (0.25f), f.getCentreX(), f.getBottom(), false));
-    g.fillRoundedRectangle (f.reduced (4.0f), 7.0f);
-
-    auto face = f.reduced (4.0f);
-    juce::Graphics::ScopedSaveState clip (g);
-    g.reduceClipRegion (face.toNearestInt());
-
-    const float halfAngle = juce::degreesToRadians (36.0f);
-    const float L = face.getWidth() * 0.84f;
-    const juce::Point<float> pivot (face.getCentreX(), face.getY() + 34.0f + L);
-
-    auto pointAt = [&] (float frac, float radius)
+    struct Dial      // where the needle turns: well below the window, like the long needle of a real VU meter
     {
-        const float a = -halfAngle + 2.0f * halfAngle * frac;
-        return juce::Point<float> (pivot.x + radius * std::sin (a), pivot.y - radius * std::cos (a));
+        explicit Dial (juce::Rectangle<float> f) : length (f.getWidth() * 0.84f), pivot (f.getCentreX(), f.getY() + 27.0f + length) {}
+        steward::P at (float frac, float r) const { return steward::turned (pivot, angle (frac), r); }
+        static float angle (float frac) { return halfAngle * (2.0f * frac - 1.0f); }
+        float length;
+        steward::P pivot;
     };
+}
 
-    // arc, with the red zone from 0 to +3 VU
-    const float rArc = L * 0.93f;
-    const float f0 = fracForVu (-20.0f), fz = fracForVu (0.0f), f3 = fracForVu (3.0f);
-    auto arc = [&] (float fa, float fb, juce::Colour c, float w)
+void VuFace::paintDial (juce::Graphics& g)
+{
+    const auto all = getLocalBounds().toFloat(), face = all.reduced (frame);
+    g.setColour (ink);   g.fillRect (all);
+    g.setColour (ivory); g.fillRoundedRectangle (face, 3.0f);
+    g.setColour (ink);   g.drawRoundedRectangle (face.reduced (3.5f), 2.0f, 0.9f);
+
+    const Dial d (face);
+    const float rArc = d.length * 0.93f, zero = fracForVu (0.0f);
+    auto arc = [&] (float a, float b, float r, float w)
     {
         juce::Path p;
-        const float a0 = -halfAngle + 2.0f * halfAngle * fa, a1 = -halfAngle + 2.0f * halfAngle * fb;
-        p.addCentredArc (pivot.x, pivot.y, rArc, rArc, 0.0f, a0, a1, true);
-        g.setColour (c);
+        p.addCentredArc (d.pivot.x, d.pivot.y, r, r, 0.0f, Dial::angle (a), Dial::angle (b), true);
         g.strokePath (p, juce::PathStrokeType (w));
     };
-    arc (f0, fz, ink, 1.6f);
-    arc (fz, f3, red, 5.0f);
+    arc (fracForVu (-20.0f), zero, rArc, 2.2f);
+    g.setColour (hot);
+    arc (zero, 1.0f, rArc + 1.5f, 6.5f);
 
-    // ticks and numbers
-    g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-    const int majors[] = { -20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3 };
-    for (int v : majors)
-    {
-        const float fr = fracForVu ((float) v);
-        g.setColour (v > 0 ? red : ink);
-        g.drawLine (juce::Line<float> (pointAt (fr, rArc), pointAt (fr, rArc - 11.0f)), 1.8f);
-        const auto tp = pointAt (fr, rArc - 24.0f);
-        g.drawText (v > 0 ? "+" + juce::String (v) : juce::String (v),
-                    juce::Rectangle<float> (28.0f, 16.0f).withCentre (tp), juce::Justification::centred);
-    }
     for (float v = -20.0f; v <= 3.01f; v += 1.0f)   // minor ticks
     {
         if (v < -10.0f && std::fmod (std::abs (v), 5.0f) > 0.01f) continue;
-        g.setColour (v > 0 ? red : ink);
-        g.drawLine (juce::Line<float> (pointAt (fracForVu (v), rArc), pointAt (fracForVu (v), rArc - 5.0f)), 1.0f);
+        const float fr = fracForVu (v);
+        g.setColour (v > 0 ? hot : ink);
+        g.drawLine (juce::Line<float> (d.at (fr, rArc), d.at (fr, rArc - 6.0f)), 1.2f);
+    }
+    g.setFont (fonts->labelFont (17.0f));
+    for (int v : { -20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3 })
+    {
+        const float fr = fracForVu ((float) v);
+        g.setColour (v > 0 ? hot : ink);
+        g.drawLine (juce::Line<float> (d.at (fr, rArc + 1.0f), d.at (fr, rArc - 11.0f)), 2.4f);
+        g.drawText (v > 0 ? "+" + juce::String (v) : juce::String (v),
+                    juce::Rectangle<float> (30.0f, 18.0f).withCentre (d.at (fr, rArc - 21.0f)), juce::Justification::centred, false);
     }
 
-    g.setColour (ink.withAlpha (0.85f));
-    g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-    g.drawText ("VU", face.withTrimmedTop (face.getHeight() * 0.50f).withHeight (30.0f), juce::Justification::centred);
-    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-    g.drawText (name, face.reduced (10.0f).removeFromBottom (16.0f), juce::Justification::bottomLeft);
+    g.setColour (ink);
+    g.setFont (fonts->titleFont (27.0f));
+    g.drawText ("VU", face.withTrimmedTop (face.getHeight() * 0.56f).withHeight (32.0f), juce::Justification::centred, false);
+    g.setFont (fonts->titleFont (16.0f));
+    g.drawText (name, face.reduced (12.0f, 9.0f).removeFromBottom (18.0f), juce::Justification::bottomLeft, false);
+}
+
+void VuFace::paint (juce::Graphics& g)
+{
+    dial.paint (g, getWidth(), getHeight(), [this] (juce::Graphics& ig) { paintDial (ig); });
+
+    const auto face = getLocalBounds().toFloat().reduced (frame);
+    const Dial d (face);
+    g.reduceClipRegion (face.toNearestInt());
 
     // needle (overshoot allowed slightly past full scale, like a real movement)
     const float nf = juce::jlimit (-0.01f, 1.04f, fracForVu (vu) * (vu <= -20.0f ? (vu + 40.0f) / 20.0f : 1.0f));
-    const auto tip = pointAt (nf, L * 1.02f);
-    g.setColour (juce::Colour (0x40000000));
-    g.drawLine (juce::Line<float> (pivot.translated (2.0f, 2.0f), tip.translated (2.0f, 2.0f)), 2.2f);
-    g.setColour (juce::Colour (0xff111111));
-    g.drawLine (juce::Line<float> (pivot, tip), 1.8f);
+    const auto tip = d.at (nf, d.length * 0.985f), shoulder = d.at (nf, d.length * 0.80f);
+    g.setColour (ink.withAlpha (0.22f));
+    g.drawLine (juce::Line<float> (d.pivot.translated (3.5f, 2.0f), tip.translated (3.5f, 2.0f)), 2.4f);
+    g.setColour (ink);
+    g.drawLine (juce::Line<float> (d.pivot, shoulder), 3.4f);
+    g.drawLine (juce::Line<float> (shoulder, tip), 1.9f);
 }
 
 //==============================================================================
 void GainBar::paint (juce::Graphics& g)
 {
-    auto b = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff17171a));
-    g.fillRoundedRectangle (b, 5.0f);
-    auto bar = b.reduced (6.0f, 8.0f);
+    const auto b = getLocalBounds().toFloat();
+    g.setColour (ink);   g.fillRect (b);
+    g.setColour (ivory); g.fillRect (b.reduced (2.5f));
 
-    g.setColour (juce::Colour (0x30ffffff));
-    g.drawLine (bar.getCentreX(), bar.getY() - 3.0f, bar.getCentreX(), bar.getBottom() + 3.0f, 1.5f);
+    auto in = b.reduced (16.0f, 2.5f);
+    const auto numbers = in.removeFromBottom (13.0f);
+    const float mid = in.getCentreX(), half = in.getWidth() * 0.5f, full = juce::jmax (1.0f, maxDb);
 
-    g.setFont (juce::FontOptions (11.0f));
-    for (float t : { -1.0f, -0.5f, 0.5f, 1.0f })
+    // the gain: yellow when it lifts the level, brown when it brings it down
+    const float x = mid + juce::jlimit (-1.0f, 1.0f, gain / full) * half;
+    g.setColour (gain >= 0.0f ? light : wood);
+    g.fillRect (juce::Rectangle<float> (juce::jmin (mid, x), in.getY(), std::abs (x - mid), in.getHeight()));
+
+    g.setColour (ink);
+    g.setFont (fonts->labelFont (12.5f));
+    for (int i = -8; i <= 8; ++i)
     {
-        const float x = bar.getCentreX() + t * bar.getWidth() * 0.5f;
-        g.setColour (juce::Colour (0x28ffffff));
-        g.drawLine (x, bar.getY(), x, bar.getBottom(), 1.0f);
+        const float t = (float) i / 8.0f, tx = mid + t * half;
+        const bool named = i % 4 == 0;
+        g.fillRect (juce::Rectangle<float> (named ? 1.8f : 1.0f, named ? 5.0f : 3.0f).withPosition (tx - (named ? 0.9f : 0.5f), numbers.getY() - (named ? 5.0f : 3.0f)));
+        if (named)
+        {
+            const float v = std::abs (t) * full;
+            const auto text = (i > 0 ? "+" : i < 0 ? "-" : "") + juce::String (v, std::abs (v - std::round (v)) < 0.05f ? 0 : 1);
+            g.drawText (text, juce::Rectangle<float> (34.0f, 12.0f).withCentre ({ tx, numbers.getCentreY() }), juce::Justification::centred, false);
+        }
     }
-
-    const float frac = juce::jlimit (-1.0f, 1.0f, gain / juce::jmax (1.0f, maxDb));
-    const float x1 = bar.getCentreX(), x2 = bar.getCentreX() + frac * bar.getWidth() * 0.5f;
-    g.setColour (gain >= 0.0f ? accent : juce::Colour (0xffe0a030));
-    g.fillRoundedRectangle (juce::Rectangle<float> (juce::jmin (x1, x2), bar.getY(), std::abs (x2 - x1), bar.getHeight()), 3.0f);
-
-    g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-    g.drawText ((gain >= 0.0f ? "+" : "") + juce::String (gain, 1) + " dB", b.toNearestInt(), juce::Justification::centred);
+    g.fillRect (juce::Rectangle<float> (in.getX() - 13.0f, numbers.getY(), in.getWidth() + 26.0f, 1.0f));
+    g.fillRect (x - 1.4f, in.getY(), 2.8f, in.getHeight());
 }
 
 //==============================================================================
@@ -123,6 +125,7 @@ TheStewardEditor::TheStewardEditor (TheStewardProcessor& p)
     : AudioProcessorEditor (&p), processor (p)
 {
     setLookAndFeel (&look);
+    content.setLookAndFeel (&look);   // so the controls have it as they are made
     auto& s = processor.apvts;
 
     content.addAndMakeVisible (inFace);
@@ -134,19 +137,19 @@ TheStewardEditor::TheStewardEditor (TheStewardProcessor& p)
     aLimiter = std::make_unique<BA> (s, "limiter", limiter);
 
     refL.setText ("0 VU =", juce::dontSendNotification);
-    refL.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
+    refL.setFont (look.fonts->titleFont (15.5f));
     refL.setJustificationType (juce::Justification::centredRight);
     content.addAndMakeVisible (refL);
     refBox.addItemList ({ "-24 dBFS", "-20 dBFS", "-18 dBFS", "-16 dBFS", "-14 dBFS" }, 1);
     content.addAndMakeVisible (refBox);
     aRef = std::make_unique<CA> (s, "ref", refBox);
 
-    setupKnob (target,  targetL,  "TARGET",  " VU", false);
-    setupKnob (speed,   speedL,   "SPEED",   "",    true);
-    setupKnob (range,   rangeL,   "RANGE",   " dB", false);
-    setupKnob (manual,  manualL,  "MANUAL",  " dB", false);
-    setupKnob (ceiling, ceilingL, "CEILING", " dB", false);
-    setupKnob (gate,    gateL,    "GATE",    " LUFS", false);
+    setupKnob (target,  targetL,  "Target",  " VU", false);
+    setupKnob (speed,   speedL,   "Speed",   "",    true);
+    setupKnob (range,   rangeL,   "Range",   " dB", false);
+    setupKnob (manual,  manualL,  "Manual",  " dB", false);
+    setupKnob (ceiling, ceilingL, "Ceiling", " dB", false);
+    setupKnob (gate,    gateL,    "Gate",    " LUFS", false);
 
     aTarget  = std::make_unique<SA> (s, "target",  target);
     aSpeed   = std::make_unique<SA> (s, "speed",   speed);
@@ -168,6 +171,7 @@ TheStewardEditor::TheStewardEditor (TheStewardProcessor& p)
 
     }
 
+    setOpaque (true);
     addAndMakeVisible (content);
     setResizable (true, true);
     setResizeLimits (baseW * 2 / 3, baseH * 2 / 3, baseW * 2, baseH * 2);
@@ -179,20 +183,21 @@ TheStewardEditor::TheStewardEditor (TheStewardProcessor& p)
 TheStewardEditor::~TheStewardEditor()
 {
     stopTimer();
+    content.setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
 }
 
 void TheStewardEditor::setupKnob (juce::Slider& sl, juce::Label& lb, const juce::String& name,
                                   const juce::String& suffix, bool)
 {
+    content.addAndMakeVisible (sl);   // first, so its value box is made with our colours
     sl.setSliderStyle (juce::Slider::RotaryVerticalDrag);
     sl.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 74, 18);
     sl.setTextValueSuffix (suffix);
-    content.addAndMakeVisible (sl);
 
     lb.setText (name, juce::dontSendNotification);
     lb.setJustificationType (juce::Justification::centred);
-    lb.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
+    lb.setFont (look.fonts->titleFont (17.0f));
     content.addAndMakeVisible (lb);
 }
 
@@ -200,50 +205,47 @@ void TheStewardEditor::timerCallback()
 {
     inFace.setVu (processor.inVu.load());
     outFace.setVu (processor.outVu.load());
-    gainNow = processor.gainDb.load();
-    gainBar.setGain (gainNow, (float) range.getValue() > 0 && autoLevel.getToggleState()
-                                  ? (float) range.getValue() : 24.0f);
-    limitDb = processor.limiterDb.load();
-    holdOn = processor.holding.load() > 0.5f && autoLevel.getToggleState() && active.getToggleState();
-    loudNow = processor.loudness.load();
-    repaint (ledRow.transformedBy (juce::AffineTransform::scale ((float) getWidth() / (float) baseW)));
+    const float gain = processor.gainDb.load(), limited = processor.limiterDb.load(), loud = processor.loudness.load();
+    const bool hold = processor.holding.load() > 0.5f && autoLevel.getToggleState() && active.getToggleState();
+    gainBar.setGain (gain, (float) range.getValue() > 0 && autoLevel.getToggleState() ? (float) range.getValue() : 24.0f);
+
+    // redraw the readings only when what they show has changed
+    const auto tenth = [] (float v) { return juce::roundToInt (v * 10.0f); };
+    const auto toWindow = juce::AffineTransform::scale ((float) getWidth() / (float) baseW);
+    const bool newGain = tenth (gain) != tenth (gainNow);
+    const bool newLamps = hold != holdOn || (limited > 0.2f) != (limitDb > 0.2f) || tenth (loud) != tenth (loudNow);
+    gainNow = gain; limitDb = limited; loudNow = loud; holdOn = hold;
+    if (newGain)  repaint (gainRow.withWidth (84).transformedBy (toWindow));
+    if (newLamps) repaint (ledRow.expanded (4, 0).transformedBy (toWindow));
 }
 
 void TheStewardEditor::paint (juce::Graphics& g)
 {
     g.addTransform (juce::AffineTransform::scale ((float) getWidth() / (float) baseW));
-
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1a1d1f), 0.0f, 0.0f,
-                                             juce::Colour (0xff0b0c0d), 0.0f, (float) baseH, false));
-    g.fillAll();
-
-    g.setColour (accent);
-    g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
-    g.drawText ("THE STEWARD", juce::Rectangle<int> (20, 20, 300, 44), juce::Justification::centredLeft);
-
-    // gain-ride row captions and LEDs
-    g.setColour (juce::Colours::lightgrey);
-    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-    g.drawText ("GAIN RIDE", gainRow.withWidth (80), juce::Justification::centredLeft);
-
-    auto led = [&] (juce::Rectangle<int> r, const juce::String& text, bool on, juce::Colour c)
+    scene.paint (g, baseW, baseH, [this] (juce::Graphics& ig)
     {
-        auto dot = r.removeFromLeft (16).toFloat().withSizeKeepingCentre (12.0f, 12.0f);
-        g.setColour (on ? c : c.withAlpha (0.18f));
-        g.fillEllipse (dot);
-        if (on) { g.setColour (c.withAlpha (0.25f)); g.fillEllipse (dot.expanded (4.0f)); }
-        g.setColour (on ? juce::Colours::white : juce::Colours::grey);
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-        g.drawText (text, r.withTrimmedLeft (4), juce::Justification::centredLeft);
+        steward::drawScene (ig, *look.fonts, juce::Rectangle<int> (cabX, cabY, cabW, cabH).toFloat(), (float) baseW, (float) baseH);
+        ig.setColour (ink);
+        ig.setFont (look.fonts->titleFont (15.5f));
+        ig.drawText ("Gain Ride", gainRow.withWidth (84).withHeight (18), juce::Justification::centredLeft, false);
+        ig.fillRect (gainRow.getX(), gainRow.getBottom() + 41, gainRow.getWidth(), 1);
+    });
+
+    auto lamp = [&] (juce::Rectangle<int> r, const juce::String& text, bool on, juce::Colour c)
+    {
+        steward::drawLamp (g, { (float) r.getX() + 12.0f, (float) r.getCentreY() }, 7.5f, on, c);
+        g.setColour (ink);
+        g.setFont (look.fonts->titleFont (15.0f));
+        g.drawText (text, r.withTrimmedLeft (25), juce::Justification::centredLeft, false);
     };
     auto r = ledRow;
-    led (r.removeFromLeft (70), "HOLD",  holdOn, juce::Colour (0xffe0a030));
-    led (r.removeFromLeft (80), "LIMIT", limitDb > 0.2f, red);
+    lamp (r.removeFromLeft (70), "Hold",  holdOn, light);
+    lamp (r.removeFromLeft (74), "Limit", limitDb > 0.2f, hot);
 
-    g.setColour (juce::Colours::grey);
-    g.setFont (juce::FontOptions (12.0f));
-    g.drawText (loudNow > -90.0f ? juce::String (loudNow, 1) + " LUFS" : juce::String ("-- LUFS"),
-                r.removeFromRight (92), juce::Justification::centredRight);
+    g.setColour (ink);
+    g.setFont (look.fonts->labelFont (17.0f));
+    g.drawText ((gainNow >= 0.0f ? "+" : "") + juce::String (gainNow, 1) + " dB", gainRow.withWidth (84).withTrimmedTop (18), juce::Justification::centredLeft, false);
+    g.drawText (loudNow > -90.0f ? juce::String (loudNow, 1) + " LUFS" : juce::String ("-- LUFS"), r, juce::Justification::centredRight, false);
 }
 
 void TheStewardEditor::resized()
@@ -256,39 +258,40 @@ void TheStewardEditor::resized()
 
 void TheStewardEditor::layout()
 {
-    auto area = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (20);
-    auto header = area.removeFromTop (44);
-    presets->setBounds (header.removeFromRight (380).withSizeKeepingCentre (380, 28));
-    area.removeFromTop (8);
+    presets->setBounds (300, 12, 380, 28);
 
-    auto meters = area.removeFromTop (190);
-    inFace.setBounds (meters.removeFromLeft ((meters.getWidth() - 20) / 2));
-    meters.removeFromLeft (20);
+    auto area = juce::Rectangle<int> (cabX, cabY, cabW, cabH).reduced (20, 0).withTrimmedTop (16);
+
+    auto meters = area.removeFromTop (168);
+    inFace.setBounds (meters.removeFromLeft ((meters.getWidth() - 16) / 2));
+    meters.removeFromLeft (16);
     outFace.setBounds (meters);
     area.removeFromTop (10);
 
-    gainRow = area.removeFromTop (30);
+    gainRow = area.removeFromTop (36);
     auto row = gainRow;
     row.removeFromLeft (84);
-    ledRow = row.removeFromRight (260);
-    gainBar.setBounds (row.reduced (0, 1));
-    area.removeFromTop (8);
+    ledRow = row.removeFromRight (222);
+    row.removeFromRight (8);
+    gainBar.setBounds (row);
+    area.removeFromTop (7);
 
-    auto toggles = area.removeFromTop (30);
+    auto toggles = area.removeFromTop (28);
     active.setBounds (toggles.removeFromLeft (80));
-    autoLevel.setBounds (toggles.removeFromLeft (120));
-    limiter.setBounds (toggles.removeFromLeft (100));
-    refBox.setBounds (toggles.removeFromRight (110).reduced (0, 1));
-    refL.setBounds (toggles.removeFromRight (70));
-    area.removeFromTop (6);
+    autoLevel.setBounds (toggles.removeFromLeft (124));
+    limiter.setBounds (toggles.removeFromLeft (96));
+    refBox.setBounds (toggles.removeFromRight (116));
+    refL.setBounds (toggles.removeFromRight (76));
+    area.removeFromTop (12);
+    area.removeFromBottom (8);
 
-    const int w = area.getWidth() / 6;
     juce::Slider* sl[] { &target, &speed, &range, &manual, &ceiling, &gate };
     juce::Label*  lb[] { &targetL, &speedL, &rangeL, &manualL, &ceilingL, &gateL };
+    const int w = area.getWidth() / 6;
     for (int k = 0; k < 6; ++k)
     {
         auto cell = area.removeFromLeft (w);
-        lb[k]->setBounds (cell.removeFromTop (18));
+        lb[k]->setBounds (cell.removeFromTop (20));
         sl[k]->setBounds (cell);
     }
 }
