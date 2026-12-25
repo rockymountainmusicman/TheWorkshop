@@ -10,7 +10,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | Effect | What it does |
 |---|---|
 | NAM Input | Loads a Neural Amp Modeler capture (.nam) with input gain and output level |
-| Tuner | Chromatic tuner with a micro-tune reference, A = 430 to 444 Hz |
+| The U-Tuner | Chromatic tuner with a micro-tune reference, A = 430 to 444 Hz |
 | The King | Dual-channel op-amp overdrive |
 | Octave Fuzz | Octave-up fuzz with a full-wave rectifier |
 | The Horseman | Clean-blend transparent overdrive |
@@ -30,7 +30,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | ThePacer | Seven panning machines after the history of moving sound: rotation table (beam, Doppler), space desk (gestures), quad joystick, pedal pan with phaser, opto, VCA LFO, triggered clamp pan; tempo sync, dance, retrigger |
 | TheCommander | FET compander: a fast FET-style compressor (attack 20 us to 0.8 ms, ratios 2:1 to 20:1 and ALL) and a downward expander, as Compress, Expand or Compand; colour, sidechain HPF, mix, stereo link |
 | Oxyde | Vintage tape machine: five machine styles (Swiss Studio, Swiss Compact, Japanese Deck, Japanese Hi-Fi, American Broadcast) at 3.75, 7.5, 15 or 30 ips; drive, bias, head bump, wow, flutter, hiss, auto gain, mix |
-| uFEQ | 32-band fine-tune parametric EQ: Bell, Analog Bell, shelves, high / low pass (6 to 48 dB/oct), notch, band pass, tilt; each band Stereo, Mid, Side, Left or Right; drag the points on the curve |
+| The Scalpel | 32-band fine-tune parametric EQ: Bell, Analog Bell, shelves, high / low pass (6 to 48 dB/oct), notch, band pass, tilt; each band Stereo, Mid, Side, Left or Right; drag the points on the curve |
 | SpaceWheel | Five IRs on a wheel: rotate, ping-pong, random, a 16-step sequence or a manual morph between the spaces, tempo synced or free, with Spread so each ear hears a different space |
 | GateKeeper | Gate, expander and ducker: Classic / Smooth / Expander / Ducker, hysteresis, hold, lookahead, sidechain HPF / LPF with listen, stereo link, mix and a live level display with a draggable threshold |
 | Quiet On The Set | Spectral noise suppression: learn a noise print or let it adapt; reduction, sensitivity, release, smoothing, low / high band, listen to noise, live spectrum |
@@ -196,11 +196,11 @@ layout scales to fit any window shape and is centred.
 ## NAM Input and Tuner
 * **NAM Input**: load a `.nam` file (button or drag and drop). Put it first in the chain. It works on one channel: the two
   sides are summed, processed, and sent to both. NAM captures are made at 48 kHz, so set your interface to 48 kHz.
-* **Tuner**: shows the note and cents. Set the reference with the slider or the - / + buttons (1 Hz steps, 0.1 Hz with
+* **The U-Tuner**: shows the note and cents. Set the reference with the slider or the - / + buttons (1 Hz steps, 0.1 Hz with
   the slider), A = 430 to 444 Hz. **OUTPUT: THRU / MUTE** chooses whether you keep hearing yourself (THRU, listen while tuning)
   or the output is silent while tuning (MUTE, the default). Use the slot's On button to switch the tuner off.
-* **uFx Tuner** also comes on its own as a VST3 and a standalone app, from its own repo (*uFxTuner*) and installer. So do
-  **TheCommander**, **Oxyde**, **uFEQ**, **SpaceWheel**, **GateKeeper** and **Quiet On The Set** (repos *TheCommander*, *Oxyde*, *uFEQ*, *SpaceWheel*,
+* **The U-Tuner** also comes on its own as a VST3 and a standalone app, from its own repo (*uFxTuner*) and installer. So do
+  **TheCommander**, **Oxyde**, **The Scalpel**, **SpaceWheel**, **GateKeeper** and **Quiet On The Set** (repos *TheCommander*, *Oxyde*, *uFEQ*, *SpaceWheel*,
   *GateKeeper* and *QuietOnTheSet*).
 
 ## Manufacturer ID
