@@ -1,6 +1,6 @@
 id: uf76
 class: Uf76Processor
-name: uF76
+name: The Black and Blue
 category: Compression
 order: 60
-blurb: Optical compressor with a fast-attack panel
+blurb: Two classic FET compressors and an optical one

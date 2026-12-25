@@ -2,7 +2,7 @@
 //   WorkshopChainBench                 CPU of an empty Workshop, common chains and every effect, at 44.1 kHz / 1024
 //   WorkshopChainBench --effect ID [SECONDS]   one effect only, for a profiler
 //   WorkshopChainBench --windows       CPU of the open window with each effect showing (needs a screen, or xvfb-run)
-//   WorkshopChainBench --panels [DIR]  checks that every effect's panel shows in the window (needs a screen); pictures into DIR
+//   WorkshopChainBench --panels [DIR [ID]]  checks that every effect's panel shows in the window (needs a screen); pictures into DIR
 //   WorkshopChainBench --rest DIR      each effect's output around a 100 s silence, to check that resting is not heard
 //   WorkshopChainBench --effects DIR   each effect's output by itself, to compare two builds
 //   WorkshopChainBench --state [SECONDS]   plays a chain while its settings are read, as a host's undo and auto save do; fails if a block
@@ -344,6 +344,18 @@ int main (int argc, char** argv)
         for (int i = 0; i < kNumEffects; ++i)
         {
             auto e = createEffect ((EffectType) i);
+            if (juce::String (effectInfo ((EffectType) i).id) == "uf76")      // as a rig from when it was uF76, which had one circuit
+            {
+                juce::MemoryBlock mb;
+                e->getStateInformation (mb);
+                if (auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()))
+                {
+                    for (auto* id : { "model", "allbuttons", "coloronly" }) xml->removeChildElement (xml->getChildByAttribute ("id", id), true);
+                    if (auto* colour = xml->getChildByAttribute ("id", "color")) colour->setAttribute ("value", 0.3);      // what uF76 opened with
+                    juce::AudioProcessor::copyXmlToBinary (*xml, mb);
+                    e->setStateInformation (mb.getData(), (int) mb.getSize());
+                }
+            }
             e->setPlayConfigDetails (2, 2, kRate, block);
             e->prepareToPlay (kRate, block);
             juce::MidiBuffer midi;
@@ -502,7 +514,9 @@ int main (int argc, char** argv)
         std::unique_ptr<juce::AudioProcessorEditor> ed (w.createEditor());
         auto show = [&] { ed->addToDesktop (juce::ComponentPeer::windowHasTitleBar | juce::ComponentPeer::windowAppearsOnTaskbar); ed->setVisible (true); };
         show();
-        for (int i = 0; i < kNumEffects; ++i)
+        int first = 0;                                    // --panels DIR ID starts at that effect
+        if (EffectType t {}; argc > 3 && effectFromId (argv[3], t)) first = (int) t;
+        for (int i = first; i < kNumEffects; ++i)
         {
             const int at = w.addEffect (0, (EffectType) i);
             if (at >= 0) w.selectedSlot = at;

@@ -739,7 +739,8 @@ void WorkshopEditor::closeEmbedded()
     closePluginWindows();
     if (embedded != nullptr)
     {
-        content.removeChildComponent (embedded.get());
+        // It is deleted while it is still in the window: a panel drawn with OpenGL (Sand Plate) can only tell the window goodbye from there,
+        // and on Linux the window would otherwise go on calling it.
         embedded->processor.editorBeingDeleted (embedded.get());      // without this, createEditorIfNeeded() gives nothing the next time
     }
     embedded.reset();

@@ -1,0 +1,6 @@
+id: thebricklayer
+class: BricklayerProcessor
+name: The Bricklayer
+category: Mastering
+order: 310
+blurb: True-peak brick wall limiter

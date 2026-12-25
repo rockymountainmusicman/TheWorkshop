@@ -3,7 +3,7 @@
 #include "king/dsp/KingCircuit.h"
 #include "octavefuzz/dsp/OctaveCircuit.h"
 #include "horseman/dsp/GoldCircuit.h"
-#include "uf76/dsp/OpticalComp.h"
+#include "uf76/dsp/FetComp.h"
 #include "steward/dsp/LevelRider.h"
 #include "sculptor/dsp/SculptDsp.h"
 #include "pooldeck/dsp/PoolDeckDsp.h"
@@ -21,6 +21,8 @@
 #include "spacewheel/dsp/WheelDsp.h"
 #include "gatekeeper/dsp/GateDsp.h"
 #include "quiet/dsp/QuietDsp.h"
+#include "thebricklayer/dsp/WallLimiter.h"
+#include "impy/dsp/StrikerDsp.h"
 #include <cstdio>
 
 int main()

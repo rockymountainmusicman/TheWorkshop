@@ -12,9 +12,10 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | NAM Input | Loads a Neural Amp Modeler capture (.nam) with input gain and output level |
 | The U-Tuner | Chromatic tuner with a micro-tune reference, A = 430 to 444 Hz |
 | The Unicycle | Dual-channel op-amp overdrive |
+| Impy | One-knob MOSFET booster, up to about 37 dB, with a hardwired mode, pickup loading and loudness match |
 | Octave Fuzz | Octave-up fuzz with a full-wave rectifier |
 | The Unicorn | Clean-blend transparent overdrive |
-| uF76 | Optical compressor with a fast-attack panel |
+| The Black and Blue | Both versions of a classic studio FET limiter, The Black and The Blue, plus the optical circuit it had when it was called uF76; rigs made with uF76 open on that one and sound as before |
 | The Steward | VU meter with automatic gain staging and a limiter |
 | The Sculptor | IR loader: mono, stereo or left / right pairs, whole folders of IRs, Start / Length / Size (the time of the IR), attack / decay / gate shaping and a passive-style EQ; the IR is saved inside rigs, sessions and presets |
 | The Pool Deck EQ | Passive-style low/high program EQ combined with a three-section tube mid-range EQ, tube stage and live curve |
@@ -39,6 +40,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | UltimateFX | 13 classic effects in one: digital reverbs and a gold-foil plate (with gate, reverse and freeze), delays with sweep and hold, a two-voice harmonizer, a four-depth spatial chorus and a sonic enhancer, with the vintage converters' colour |
 | PreAmble | Eleven microphone preamps in one: valve, transistor and transformer models from clean to pushed, each with its own panel |
 | Sand Plate | Tremolo and phase in space: the sound shakes a brass plate in 24 slices and two travelling horns, one for each ear, hear it; free or tempo synced |
+| The Bricklayer | True-peak brick wall limiter for the end of the chain: ceiling, release, Clean / Punch / Thick, loudness match, and a display that says how hard it is working |
 
 ## Input section (top of the window)
 * **Input** picks which input feeds the chain: *Input 1* (left only, sent to both sides), *Input 2* (right only, sent to
@@ -63,6 +65,13 @@ UTILITY, MEMORY -/+, RECALL, STORE, TRIGGER, BYPASS) and every parameter also on
 unit's published preset list, memories 31-90 for your own (shared by every copy of The80s), and the **Vintage converters** switch
 (31.25 kHz, 16-bit, 12 kHz filters). The effect input is mono (both sides summed); the direct signal is mixed in by Balance. In The
 Workshop the TRIGGER key plays the freeze and fires the gates; MIDI notes work in the separate The80s plugin.
+
+## The Bricklayer
+The last effect of all: put it at the end of the **Bus**. Nothing comes out of it louder than **Ceiling** (-1.0 dBTP to start with), not even
+between the samples; the master level and Mix after it can still raise or thin that out, so leave them at 0 dB and 100 %.
+* **Input** pushes the sound into the wall; more is louder. **Clean** is for whole mixes, **Punch** lets drums snap, **Thick** is dense.
+* **Match Loudness** turns the result down by the Input gain, for a fair comparison. Switch it off before you bounce.
+* It looks ahead a few milliseconds. The Workshop reports that delay to the host, and lanes stay lined up.
 
 ## User presets (every effect)
 Each effect's window has a preset bar: the list (the effect's factory presets, if it has any, then **Your presets**), **<** and **>**

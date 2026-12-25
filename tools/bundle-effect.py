@@ -69,6 +69,9 @@ if dest.exists():              # start clean, so files the plugin no longer has 
 dest.mkdir(parents=True)
 for p, s in sources.items():
     s = re.sub(r"(?m)^.*createPluginFilter\s*\(\s*\).*\n?", "", s)
+    # Several plugins draw their panel with a namespace called look. In one program those would mix, so each gets its own.
+    s = re.sub(r"\bnamespace look\b", f"namespace {fx}look", s)
+    s = re.sub(r"\blook::", f"{fx}look::", s)
     if re.fullmatch(r'\s*#include "PluginProcessor.h"\s*', s) and p.suffix == ".cpp":
         continue                               # a file that only held createPluginFilter
     q = dest / p.relative_to(a.repo / "Source")

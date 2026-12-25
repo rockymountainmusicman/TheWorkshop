@@ -133,6 +133,9 @@ namespace
             makeSteward ("Mastering Gentle", true,  0.0f, 0.10f,  3.0f, -0.3f, -60.0f, true),
             makeSteward ("Broadcast",        true,  1.0f, 0.60f, 12.0f, -2.0f, -50.0f, true),
             makeSteward ("Meter and Limiter Only", false, 0.0f, 0.50f, 12.0f, -1.0f, -50.0f, true),
+            // Drums: slow, so a fill or a dropped beat keeps its dynamics. The bus one leans on the limiter for the peaks.
+            makeSteward ("Drum Kit",         true, -3.0f, 0.10f,  9.0f, -1.0f, -45.0f, true),
+            makeSteward ("Drum Bus, Hits Harder", true, 3.0f, 0.20f, 12.0f, -1.0f, -45.0f, true),
         };
         return t;
     }

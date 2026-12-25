@@ -1,0 +1,7 @@
+id: impy
+class: ImpyProcessor
+name: Impy
+category: Drive pedals
+order: 28
+blurb: One-knob MOSFET booster
+data: ImpyData
