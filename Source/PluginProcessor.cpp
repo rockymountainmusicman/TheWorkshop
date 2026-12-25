@@ -116,6 +116,9 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         for (auto& chain : slots)
             for (auto& s : chain)
             {
+                // A hosted VST3 has to be let go first. Without this JUCE sees the new size set on the next line, takes the plugin
+                // for already prepared and leaves it as it was; blocks bigger than its buffers then write past them and crash the host.
+                if (s->isVst3) s->proc->releaseResources();
                 s->proc->setPlayConfigDetails (s->mono ? 1 : 2, s->mono ? 1 : 2, sr, block);
                 s->proc->prepareToPlay (sr, block);
                 s->hold.prepare();
