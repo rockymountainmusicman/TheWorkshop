@@ -52,7 +52,7 @@ except Exception: pass
 story.append(Spacer(1, 12*mm))
 story.append(Paragraph('<font size=30 color="#c8781e"><b>The Workshop</b></font>', ParagraphStyle('t', alignment=1, leading=36)))
 story.append(Spacer(1, 6*mm))
-story.append(Paragraph('User manual for The Workshop and the Umberfield plugins:<br/>uFx Tuner, TheCommander, Oxyde, uFEQ and SpaceWheel',
+story.append(Paragraph('User manual for The Workshop and the Umberfield plugins:<br/>The U-Tuner, TheCommander, Oxyde, The Scalpel and SpaceWheel',
                        ParagraphStyle('s', parent=body, alignment=1, fontSize=12, leading=16)))
 story.append(Spacer(1, 8*mm))
 story.append(Paragraph('Umberfield Audio  ·  VST3 and standalone  ·  Windows, macOS, Linux', ParagraphStyle('s2', parent=body, alignment=1, textColor=colors.grey)))
@@ -107,7 +107,7 @@ INTRO = """## Getting started
 Run **TheWorkshop-Setup.exe** (from the GitHub Actions *TheWorkshop-installer* artefact). Windows SmartScreen warns because the installer is not signed: choose *More info*, then *Run anyway*. The installer offers:
 * **VST3 plugin** (always installed) into *Common Files / VST3*, with the scanner and pack installer helpers.
 * **Standalone application**: The Workshop as its own program.
-* **uFx Tuner**, **TheCommander**, **Oxyde**, **uFEQ** and **SpaceWheel** have their own installers (*uFxTuner-Setup.exe*, *TheCommander-Setup.exe*, *Oxyde-Setup.exe*, *uFEQ-Setup.exe*, *SpaceWheel-Setup.exe*), each built in its own repo.
+* **The U-Tuner**, **TheCommander**, **Oxyde**, **The Scalpel** and **SpaceWheel** have their own installers (*TheUTuner-Setup.exe*, *TheCommander-Setup.exe*, *Oxyde-Setup.exe*, *TheScalpel-Setup.exe*, *SpaceWheel-Setup.exe*), each built in its own repo.
 * **Desktop shortcuts** (a tick box on the *Additional tasks* page) for every standalone app you install, and this manual in the Start menu.
 ### First run
 * Open **The Workshop** from the desktop or the Start menu. In the standalone app, open *Options / Audio settings* and pick your audio interface, its sample rate (48 kHz for NAM captures) and which channels are inputs 1 and 2. ASIO and WASAPI exclusive mode are supported where available.
@@ -116,8 +116,8 @@ Run **TheWorkshop-Setup.exe** (from the GitHub Actions *TheWorkshop-installer* a
 """
 
 SEP = """## The separate plugins
-uFx Tuner, TheCommander, Oxyde, uFEQ and SpaceWheel also come on their own as VST3 plugins and standalone apps, each from its own repo and installer (SpaceWheel is described in its own chapter above). They are the same code as the versions inside The Workshop, so settings sound identical. Each window scales with its corner handle and has the same preset bar, sharing its preset folder with the built-in version.
-### uFx Tuner
+The U-Tuner, TheCommander, Oxyde, The Scalpel and SpaceWheel also come on their own as VST3 plugins and standalone apps, each from its own repo and installer (SpaceWheel is described in its own chapter above). They are the same code as the versions inside The Workshop, so settings sound identical. Each window scales with its corner handle and has the same preset bar, sharing its preset folder with the built-in version.
+### The U-Tuner
 * The big display shows the note, octave and cents; the needle and colour show how close you are.
 * **Reference pitch**: A = 430 to 444 Hz with the slider, or 1 Hz steps with - / +. **440** resets.
 * **OUTPUT: THRU / MUTE**: THRU keeps the audio playing while you tune (listen); MUTE silences the output while tuning, like a stage tuner pedal.
@@ -135,7 +135,7 @@ uFx Tuner, TheCommander, Oxyde, uFEQ and SpaceWheel also come on their own as VS
 * **Drive** pushes the tape (with **Auto gain** on, the output follows so you hear the colour, not just more level). **Bias**: under-biased (left) is brighter and grittier, over-biased (right) darker and cleaner.
 * **Head bump**, **Wow**, **Flutter** and **Hiss** scale the machine's own amounts (100 % = as the machine). **Mix** and **Output** finish it.
 * Oxyde has a fixed latency of 4 ms, reported to the host (and compensated inside The Workshop).
-### uFEQ (32-band parametric)
+### The Scalpel (32-band parametric)
 * Every one of the 32 bands has a **type**: *Bell*, *Analog Bell* (narrows as you push it, like a console EQ), *Low Shelf*, *High Shelf*, *High Pass* and *Low Pass* (6, 12, 18, 24, 36 or 48 dB per octave, with Q for resonance), *Notch*, *Band Pass* and *Tilt* (a seesaw around its frequency).
 * Each band has a **channel**: *Stereo*, *Mid* ((L + R) / 2), *Side* ((L - R) / 2, never touches the mono sum), *Left* or *Right*.
 * On the curve: **double-click** empty space to add a band there, **drag** a point to set frequency and gain (hold **Shift** for fine moves), use the **mouse wheel** to change the width (Q), and **double-click** a point to switch it off. The blue curve is the stereo / mid result, the orange curve the side result.
