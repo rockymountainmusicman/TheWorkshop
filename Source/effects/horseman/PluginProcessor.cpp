@@ -12,7 +12,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TheHorsemanProcessor::create
     layout.add (std::make_unique<APF> (juce::ParameterID { "gain", 1 }, "Gain",
                                        juce::NormalisableRange<float> (0.f, 1.f), 0.3f));
     layout.add (std::make_unique<APF> (juce::ParameterID { "volume", 1 }, "Level",
-                                       juce::NormalisableRange<float> (0.f, 1.f), 0.7f));
+                                       juce::NormalisableRange<float> (0.f, 1.f), 0.38f));
     layout.add (std::make_unique<APF> (juce::ParameterID { "treble", 1 }, "Treble",
                                        juce::NormalisableRange<float> (0.f, 1.f), 0.5f));
     layout.add (std::make_unique<APF> (juce::ParameterID { "cleanfade", 1 }, "Clean Fade",
@@ -110,15 +110,16 @@ namespace
                          { "cleanfade", cleanFade }, { "clipfreq", clipFreq } } };
     }
 
+    // the levels keep every preset about 5 dB above the pedal switched off, on a typical guitar recording
     const std::vector<Preset>& presetTable()
     {
         static const std::vector<Preset> t {
-            makeHorse ("Default",           0.40f, 0.70f, 0.50f, 0.70f, 1500.0f),
-            makeHorse ("Transparent Boost", 0.20f, 0.70f, 0.55f, 0.70f, 2500.0f),
-            makeHorse ("Light Crunch",      0.40f, 0.65f, 0.50f, 0.70f, 1500.0f),
-            makeHorse ("Pushed Amp",        0.35f, 0.80f, 0.60f, 0.50f, 2000.0f),
-            makeHorse ("Saturated Lead",    0.85f, 0.55f, 0.50f, 0.50f, 1200.0f),
-            makeHorse ("Dark and Thick",    0.60f, 0.60f, 0.30f, 0.80f,  800.0f),
+            makeHorse ("Default",           0.40f, 0.38f, 0.50f, 0.70f, 1500.0f),
+            makeHorse ("Transparent Boost", 0.20f, 0.38f, 0.55f, 0.70f, 2500.0f),
+            makeHorse ("Light Crunch",      0.40f, 0.38f, 0.50f, 0.70f, 1500.0f),
+            makeHorse ("Pushed Amp",        0.35f, 0.40f, 0.60f, 0.50f, 2000.0f),
+            makeHorse ("Saturated Lead",    0.85f, 0.36f, 0.50f, 0.50f, 1200.0f),
+            makeHorse ("Dark and Thick",    0.60f, 0.39f, 0.30f, 0.80f,  800.0f),
         };
         return t;
     }
