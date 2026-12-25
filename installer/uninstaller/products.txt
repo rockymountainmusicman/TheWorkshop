@@ -25,8 +25,8 @@ TheCommander|TheCommander|TheCommander|{A71D3B58-2E64-4C9F-B0D7-83F5E12A6C49}|||
 TheDarkOne|The Dual|TheDarkOne|{6F2C9A41-B7D3-48E5-A01F-C93E5D2B7A68}|a:The Dual;a:The Dual.settings;a:Application Support/The Dual||
 TheDynamo|TheDynamo|TheDynamo|{6C2B7E41-9D3A-4F58-B1E7-2A0D5C8F9E13}|||
 TheG7|TheG7|TheG7|{8E4F1A93-27C6-4B5D-9A0E-D36B71F2C845}|||
-TheHorseman|The Unicorn|The Horseman|{1BA98777-AEB0-49C0-B8AE-CD1319EA8178}|||
-TheKing|The Unicycle|The King|{DF7404B5-3B4F-48EE-9C6F-DA6448B3FCBD}|||
+TheHorseman|The Unicorn|The Horseman|{1BA98777-AEB0-49C0-B8AE-CD1319EA8178}|a:The Unicorn.settings||
+TheKing|The Unicycle|The King|{DF7404B5-3B4F-48EE-9C6F-DA6448B3FCBD}|a:The Unicycle.settings||
 TheMitch|TheMitch|TheMitch|{3E72B9D1-48AC-4F05-B6E3-71C9A0D4F852}|||
 ThePacer|ThePacer|ThePacer|{3B8E5D17-C2A4-4F96-9E0B-71D4A6C3E852}|||
 ThePoolDeck|The Pool Deck EQ|The Pool Deck EQ|{5C0E8B14-92A3-4F6D-8E71-B3D4A6F20C58}|||
