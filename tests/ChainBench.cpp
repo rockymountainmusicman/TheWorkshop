@@ -73,10 +73,37 @@ void line (const juce::String& name, double us, int block)
     std::fflush (stdout);
 }
 
+// Some effects open differently than they used to. This gives one the settings it opened with before, written the way they were
+// saved then, so builds can be compared and old rigs are checked at the same time.
+void openAsBefore (juce::AudioProcessor& p, const juce::String& id)
+{
+    juce::MemoryBlock mb;
+    p.getStateInformation (mb);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+    if (xml == nullptr) return;
+    auto value = [&] (const char* name, double v) { if (auto* e = xml->getChildByAttribute ("id", name)) e->setAttribute ("value", v); };
+    if (id == "uf76")               // had only the optical circuit
+    {
+        for (auto* gone : { "model", "allbuttons", "coloronly" }) xml->removeChildElement (xml->getChildByAttribute ("id", gone), true);
+        value ("color", 0.3);
+    }
+    else if (id == "king")          // had a louder volume knob
+    {
+        for (auto* gone : { "volumescale", "kept1", "kept2" }) xml->removeAttribute (gone);
+        value ("vol1", 0.5); value ("vol2", 0.5);
+    }
+    else if (id == "horseman") value ("volume", 0.7);
+    else return;
+    juce::AudioProcessor::copyXmlToBinary (*xml, mb);
+    p.setStateInformation (mb.getData(), (int) mb.getSize());
+}
+
 int add (WorkshopProcessor& w, int chain, const char* id)
 {
     EffectType t; if (! effectFromId (id, t)) { std::printf ("no effect %s\n", id); std::exit (1); }
-    return w.addEffect (chain, t);
+    const int at = w.addEffect (chain, t);
+    if (auto* s = w.getSlot (chain, at)) openAsBefore (*s->proc, id);
+    return at;
 }
 void param (WorkshopProcessor& w, const char* id, float v) { auto* p = w.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); }
 
@@ -344,18 +371,7 @@ int main (int argc, char** argv)
         for (int i = 0; i < kNumEffects; ++i)
         {
             auto e = createEffect ((EffectType) i);
-            if (juce::String (effectInfo ((EffectType) i).id) == "uf76")      // as a rig from when it was uF76, which had one circuit
-            {
-                juce::MemoryBlock mb;
-                e->getStateInformation (mb);
-                if (auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()))
-                {
-                    for (auto* id : { "model", "allbuttons", "coloronly" }) xml->removeChildElement (xml->getChildByAttribute ("id", id), true);
-                    if (auto* colour = xml->getChildByAttribute ("id", "color")) colour->setAttribute ("value", 0.3);      // what uF76 opened with
-                    juce::AudioProcessor::copyXmlToBinary (*xml, mb);
-                    e->setStateInformation (mb.getData(), (int) mb.getSize());
-                }
-            }
+            openAsBefore (*e, effectInfo ((EffectType) i).id);
             e->setPlayConfigDetails (2, 2, kRate, block);
             e->prepareToPlay (kRate, block);
             juce::MidiBuffer midi;
