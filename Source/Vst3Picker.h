@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "WorkshopLook.h"
 
 // Searchable list of the scanned VST3 plugins, shown in a dialog.
 class WsSearchBox : public juce::TextEditor
@@ -21,11 +22,12 @@ public:
     WsVst3Picker (std::vector<juce::PluginDescription> all, std::function<void (const juce::PluginDescription&)> pick)
         : plugins (std::move (all)), onPick (std::move (pick))
     {
+        setLookAndFeel (&*look);
         std::sort (plugins.begin(), plugins.end(), [] (const juce::PluginDescription& a, const juce::PluginDescription& b)
                    { return a.name.compareIgnoreCase (b.name) < 0; });
 
-        search.setTextToShowWhenEmpty ("Type to search by name or maker...", juce::Colours::grey);
-        search.setFont (juce::FontOptions (16.0f));
+        search.setTextToShowWhenEmpty ("Type to search by name or maker...", wslook::colour::ink.withAlpha (0.55f));
+        search.setFont (wslook::labelFont (18.0f));
         search.onTextChange = [this] { refilter(); };
         search.onReturnKey  = [this] { choose (list.getSelectedRow() >= 0 ? list.getSelectedRow() : 0); };
         search.onEscapeKey  = [this] { close(); };
@@ -38,10 +40,10 @@ public:
 
         list.setModel (this);
         list.setRowHeight (26);
-        list.setColour (juce::ListBox::backgroundColourId, juce::Colour (0xff14161b));
+        list.setOutlineThickness (1);
         addAndMakeVisible (list);
 
-        count.setColour (juce::Label::textColourId, juce::Colours::grey);
+        count.setFont (wslook::labelFont (16.0f));
         addAndMakeVisible (count);
         addBtn.onClick = [this] { choose (list.getSelectedRow()); };
         cancelBtn.onClick = [this] { close(); };
@@ -53,6 +55,8 @@ public:
         juce::Component::SafePointer<juce::Component> sp (&search);
         juce::MessageManager::callAsync ([sp] { if (sp != nullptr) sp->grabKeyboardFocus(); });
     }
+
+    ~WsVst3Picker() override { setLookAndFeel (nullptr); }
 
     void resized() override
     {
@@ -75,11 +79,11 @@ private:
     {
         if (row < 0 || row >= (int) shown.size()) return;
         const auto& d = plugins[(size_t) shown[(size_t) row]];
-        if (selected) { g.setColour (juce::Colour (0xff2f4f7f)); g.fillRect (0, 0, w, h); }
-        g.setColour (juce::Colours::white);
-        g.setFont (juce::FontOptions (15.0f));
+        if (selected) { g.setColour (wslook::colour::light); g.fillRect (0, 0, w, h); }
+        g.setColour (wslook::colour::ink);
+        g.setFont (wslook::labelFont (18.0f));
         g.drawText (d.name, 8, 0, w / 2 + 40, h, juce::Justification::centredLeft, true);
-        g.setColour (juce::Colours::grey);
+        g.setColour (wslook::colour::ink.withAlpha (0.7f));
         g.drawText (d.manufacturerName, w / 2 + 50, 0, w / 2 - 58, h, juce::Justification::centredRight, true);
     }
 
@@ -117,6 +121,7 @@ private:
         if (auto* dw = findParentComponentOfClass<juce::DialogWindow>()) dw->exitModalState (0);
     }
 
+    wslook::SharedLook look;
     std::vector<juce::PluginDescription> plugins;
     std::vector<int> shown;
     std::function<void (const juce::PluginDescription&)> onPick;

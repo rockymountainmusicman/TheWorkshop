@@ -4,38 +4,46 @@
 #include "PluginWindow.h"
 #include "Vst3Picker.h"
 #include "PatchbayView.h"
+#include "WorkshopLook.h"
 #include <map>
 
-// Simple horizontal peak meter, -60 .. +6 dB.
+// Horizontal peak meter on ivory paper, -60 .. +6 dB.
 class PeakMeter : public juce::Component, public juce::SettableTooltipClient
 {
 public:
+    PeakMeter() { setOpaque (true); }
     void tick (float peak)
     {
-        const float db = juce::Decibels::gainToDecibels (peak, -60.0f);
+        const float db = juce::Decibels::gainToDecibels (peak, -60.0f), was = level;
         level = db > level ? db : juce::jmax (db, level - 2.5f);
-        repaint();
+        if (level != was) repaint();
     }
+    juce::Rectangle<float> scale() const { return getLocalBounds().toFloat().reduced (1.5f).withTrimmedLeft (tag.isEmpty() ? 0.0f : 11.0f); }
+    static float at (float db) { return juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f); }
     void paint (juce::Graphics& g) override
     {
-        auto b = getLocalBounds().toFloat();
-        g.setColour (juce::Colour (0xff0e1014));
-        g.fillRoundedRectangle (b, 3.0f);
-        auto toX = [&] (float db) { return b.getX() + b.getWidth() * juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f); };
-        auto fill = [&] (float from, float to, juce::Colour c)
+        using namespace wslook;
+        g.fillAll (colour::ink);
+        const auto b = scale();
+        g.setColour (colour::ivory);
+        g.fillRect (b);
+        auto toX = [&] (float db) { return b.getX() + b.getWidth() * at (db); };
+        auto fill = [&] (float from, float to)
         {
             const float x0 = toX (from), x1 = juce::jmin (toX (level), toX (to));
-            if (x1 > x0) { g.setColour (c); g.fillRect (x0, b.getY(), x1 - x0, b.getHeight()); }
+            if (x1 > x0) { g.setColour (levelColour (to - 0.5f)); g.fillRect (x0, b.getY(), x1 - x0, b.getHeight()); }
         };
-        fill (-60.0f, -12.0f, juce::Colour (0xff3fb950));
-        fill (-12.0f,  -3.0f, juce::Colour (0xffd29922));
-        fill ( -3.0f,   6.0f, juce::Colour (0xfff85149));
-        g.setColour (juce::Colours::white.withAlpha (0.35f));
-        g.fillRect (toX (0.0f), b.getY(), 1.0f, b.getHeight());
+        fill (-60.0f, -12.0f);
+        fill (-12.0f,  -3.0f);
+        fill ( -3.0f,   6.0f);
+        g.setColour (colour::ink.withAlpha (0.55f));
+        for (float db = -54.0f; db < 0.0f; db += 6.0f) g.fillRect (toX (db), b.getBottom() - b.getHeight() * 0.45f, 1.0f, b.getHeight() * 0.45f);
+        g.setColour (colour::hot);
+        g.fillRect (toX (0.0f) - 0.75f, b.getY(), 1.5f, b.getHeight());
         if (tag.isEmpty()) return;
-        g.setColour (juce::Colours::white.withAlpha (0.8f));
-        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
-        g.drawText (tag, getLocalBounds().withTrimmedLeft (3), juce::Justification::centredLeft);
+        g.setColour (colour::paper);
+        g.setFont (labelFont (11.0f));
+        g.drawText (tag, getLocalBounds().withWidth (12), juce::Justification::centred, false);
     }
     juce::String tag;            // a short name written on it
 
@@ -43,18 +51,15 @@ private:
     float level = -60.0f;
 };
 
-// Small round light, green when on.
+// Small jewel lamp, yellow when on.
 class GateLed : public juce::Component
 {
 public:
     void set (bool o) { if (o != on) { on = o; repaint(); } }
     void paint (juce::Graphics& g) override
     {
-        auto b = getLocalBounds().toFloat().reduced (3.0f);
-        g.setColour (on ? juce::Colour (0xff3fe07a) : juce::Colour (0xff3a3d42));
-        g.fillEllipse (b);
-        g.setColour (juce::Colours::black.withAlpha (0.5f));
-        g.drawEllipse (b, 1.0f);
+        const auto b = getLocalBounds().toFloat();
+        wslook::lamp (g, b.getCentre(), b.getWidth() * 0.5f - 5.0f, on, wslook::colour::light);
     }
 private:
     bool on = false;
@@ -125,8 +130,8 @@ public:
     void paintOverChildren (juce::Graphics& g) override
     {
         if (! hover) return;
-        g.setColour (juce::Colours::white.withAlpha (0.8f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 4.0f, 2.0f);
+        g.setColour (wslook::colour::hot);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 4.0f, 3.0f);
     }
 private:
     bool hover = false;
@@ -148,10 +153,18 @@ public:
         int c, i;
         if (wsdrag::parse (d.description, c, i) && onDrop) onDrop (c, i, at, wsdrag::copyModifier());
     }
+    void paint (juce::Graphics& g) override              // the shelves that are still empty (each effect draws its own)
+    {
+        for (int i = getNumChildComponents(); i * rowPitch < getHeight(); ++i)
+        {
+            const juce::Rectangle<int> r (0, i * rowPitch, getWidth(), rowPitch - 4);
+            if (g.clipRegionIntersects (r)) wslook::shelf (g, r.toFloat(), false, i + 1);
+        }
+    }
     void paintOverChildren (juce::Graphics& g) override
     {
         if (insertAt < 0) return;
-        g.setColour (juce::Colour (0xfff0a030));
+        g.setColour (wslook::colour::hot);
         g.fillRoundedRectangle (0.0f, (float) (insertAt * rowPitch) - 3.0f, (float) getWidth(), 3.0f, 1.5f);
     }
 private:
@@ -205,7 +218,12 @@ private:
     juce::AffineTransform contentTransform() const;
     void setupStripSlider (juce::Slider&, juce::Label&, const juce::String& title, const juce::String& suffix);
 
+    void drawScene (juce::Graphics&) const;      // everything that never changes: the frame, the plates and their lettering
+    void drawFrame (juce::Graphics&, juce::Rectangle<int> around) const;
+
     WorkshopProcessor& processor;
+    wslook::SharedLook look;                     // before everything that uses it
+    wslook::Still scene;
 
     juce::Component content;   // everything is drawn at a fixed base size and scaled to the window
     static constexpr int baseW = 1400, baseH = 910;
@@ -244,7 +262,7 @@ private:
     juce::Label masterLabel, mixLabel;
     PeakMeter meterL, meterR, inMeter1, inMeter2;
 
-    juce::Rectangle<int> leftPanel, rightPanel, captionArea, effectArea;
+    juce::Rectangle<int> leftPanel, rightPanel, captionBar, captionArea, effectArea, masterArea, scaleArea;
     std::unique_ptr<juce::AudioProcessorEditor> embedded;
     std::unique_ptr<Vst3Card> card;
     juce::AudioProcessor* embeddedFor = nullptr;

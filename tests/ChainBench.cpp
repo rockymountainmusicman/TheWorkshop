@@ -8,6 +8,7 @@
 //   WorkshopChainBench --state [SECONDS]   plays a chain while its settings are read, as a host's undo and auto save do; fails if a block
 //                                      came out without its effects
 //   WorkshopChainBench --patchbay DIR  checks the routing the patchbay makes, and draws it into DIR (needs a screen)
+//   WorkshopChainBench --look DIR      pictures of the window with a rig in it, and of the Add effect menu (needs a screen)
 //   WorkshopChainBench --renamed VST3  a session that knows this VST3 by an old name still loads it (not The Workshop itself)
 //   WorkshopChainBench --mute [DIR]    checks the Mute button: silent, no click, and back bit for bit; a picture into DIR (needs a screen)
 //   WorkshopChainBench --render DIR    writes the output of a set of rigs as raw floats; compare two builds with cmp
@@ -500,6 +501,70 @@ int main (int argc, char** argv)
             ok = ok && there;
         }
         return ok ? 0 : 1;
+    }
+
+    if (argc > 2 && juce::String (argv[1]) == "--look")       // --look DIR: The Workshop's own window with a guitar rig in it, playing
+    {
+        const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
+        dir.createDirectory();
+        WorkshopProcessor w;
+        w.setPlayConfigDetails (2, 2, kRate, block);
+        w.prepareToPlay (kRate, block);
+        juce::MidiBuffer midi;
+        std::unique_ptr<juce::AudioProcessorEditor> ed;
+        auto shot = [&] (const char* name, int width, int height)
+        {
+            if (ed == nullptr) { ed.reset (w.createEditor()); ed->addToDesktop (juce::ComponentPeer::windowHasTitleBar | juce::ComponentPeer::windowAppearsOnTaskbar); ed->setVisible (true); }
+            ed->setSize (width, height);
+            for (int k = 0; k < 12; ++k)
+            {
+                for (int at = 0; at + block < audio.getNumSamples() / 8; at += block)
+                {
+                    juce::AudioBuffer<float> b (2, block);
+                    for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, audio, c, at, block);
+                    w.processBlock (b, midi);
+                }
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+            }
+            auto f = dir.getChildFile (juce::String (name) + ".png"); f.deleteFile();
+            juce::FileOutputStream o (f);
+            juce::PNGImageFormat().writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds()), o);
+        };
+        shot ("1-empty", 1400, 910);
+        for (auto* id : { "king", "bulbs", "magvibe", "wyde", "spacewheel", "steward" }) add (w, 0, id);
+        w.getSlot (0, 3)->bypass = true;
+        w.setSlotSide (0, 2, 3); w.setSlotPan (0, 2, -0.3f);
+        for (int i : { 0, 1, 5 })
+        {
+            w.selectedSlot = i;
+            w.sendChangeMessage();
+            shot (("2-slot-" + juce::String (i + 1)).toRawUTF8(), 1400, 910);
+        }
+        shot ("3-small", 840, 546);
+        shot ("4-wide", 1500, 800);
+        std::function<juce::TextButton* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& text) -> juce::TextButton*
+        {
+            for (auto* k : c.getChildren())
+            {
+                if (auto* t = dynamic_cast<juce::TextButton*> (k)) if (t->getButtonText() == text && t->isShowing()) return t;
+                if (auto* t = find (*k, text)) return t;
+            }
+            return nullptr;
+        };
+        if (auto* t = find (*ed, "TheVirtualPatchbay")) t->triggerClick();
+        shot ("5-patchbay", 1400, 910);
+        if (auto* t = find (*ed, "+ Add effect")) t->triggerClick();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+        for (int i = 0; i < juce::Desktop::getInstance().getNumComponents(); ++i)
+            if (auto* c = juce::Desktop::getInstance().getComponent (i); c != ed.get() && c->isVisible())
+            {
+                auto f = dir.getChildFile ("6-menu.png"); f.deleteFile();
+                juce::FileOutputStream o (f);
+                juce::PNGImageFormat().writeImageToStream (c->createComponentSnapshot (c->getLocalBounds()), o);
+            }
+        juce::PopupMenu::dismissAllActiveMenus();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+        return 0;
     }
 
     if (argc > 1 && juce::String (argv[1]) == "--panels")

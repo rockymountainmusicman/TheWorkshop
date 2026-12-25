@@ -5,8 +5,10 @@
 
 namespace
 {
-    const juce::Colour accent { 0xfff0a030 };
-    const juce::Colour panelFill { 0x10ffffff };
+    using namespace wslook::colour;
+    using wslook::titleFont;
+    using wslook::capsFont;
+    using wslook::labelFont;
 
     // "L", "R", "M R30", "L20"... for the chain list (empty for a centred stereo slot)
     juce::String slotTag (const WorkshopProcessor::Slot& s)
@@ -29,7 +31,8 @@ SlotRow::SlotRow (int n, const juce::String& nm, bool sel, bool bypassed, bool i
 {
     power.setClickingTogglesState (true);
     power.setToggleState (! bypassed, juce::dontSendNotification);
-    power.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff2f7a3f));
+    power.setColour (juce::TextButton::buttonColourId, steel);      // lit when on
+    setOpaque (true);
     power.onClick = [this] { if (onBypass) onBypass (! power.getToggleState()); };
     up.onClick     = [this] { if (onUp) onUp(); };
     down.onClick   = [this] { if (onDown) onDown(); };
@@ -39,36 +42,39 @@ SlotRow::SlotRow (int n, const juce::String& nm, bool sel, bool bypassed, bool i
 
 void SlotRow::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat().reduced (1.0f);
-    g.setColour (selected ? accent.withAlpha (0.22f) : juce::Colour (0x14ffffff));
-    g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (selected ? accent : juce::Colour (0x22ffffff));
-    g.drawRoundedRectangle (r, 6.0f, selected ? 1.6f : 1.0f);
+    g.fillAll (ink);
+    wslook::shelf (g, getLocalBounds().toFloat(), selected, number);
+    const float mid = (float) (getHeight() - 9) * 0.5f;
+    wslook::roundel (g, { 17.0f, mid }, 10.5f, juce::String (number), 13.0f);
 
-    g.setColour (juce::Colours::grey);
-    g.setFont (juce::FontOptions (12.0f));
-    g.drawText (juce::String (number), 8, 0, 20, getHeight(), juce::Justification::centredLeft);
-    g.setColour (power.getToggleState() ? juce::Colours::white : juce::Colours::grey);
-    g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    const int tagW = tag.isNotEmpty() ? 44 : 0;
-    g.drawText (name, 28, 0, getWidth() - 28 - 4 * 34 - 8 - (plugin ? 34 : 0) - tagW, getHeight(), juce::Justification::centredLeft);
-    if (tag.isNotEmpty())
-    {
-        g.setColour (accent);
-        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        g.drawText (tag, getWidth() - 4 * 34 - 8 - (plugin ? 34 : 0) - tagW, 0, tagW - 4, getHeight(), juce::Justification::centredRight);
-    }
+    // the paper label
+    const bool on = power.getToggleState();
+    const auto slip = juce::Rectangle<float> (33.0f, 5.0f, (float) power.getX() - 39.0f, (float) getHeight() - 19.0f);
+    g.setColour (on ? paper : paper.interpolatedWith (steel, 0.6f));
+    g.fillRect (slip);
+    g.setColour (ink);
+    g.drawRect (slip, 1.3f);
+    auto text = slip.reduced (7.0f, 0.0f).toNearestInt();
     if (plugin)
     {
-        g.setColour (juce::Colour (0xff5aa9e6));
-        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
-        g.drawText ("VST3", getWidth() - 4 * 34 - 8 - 34, 0, 34, getHeight(), juce::Justification::centredRight);
+        g.setColour (hot);
+        g.setFont (labelFont (12.0f));
+        g.drawText ("VST3", text.removeFromRight (24), juce::Justification::centredRight, false);
     }
+    if (tag.isNotEmpty())
+    {
+        g.setColour (hot);
+        g.setFont (labelFont (14.0f));
+        g.drawText (tag, text.removeFromRight (42), juce::Justification::centredRight);
+    }
+    g.setColour (ink.withAlpha (on ? 1.0f : 0.5f));
+    g.setFont (titleFont (16.0f));
+    g.drawFittedText (name, text, juce::Justification::centredLeft, 1, 0.75f);
 }
 
 void SlotRow::resized()
 {
-    auto r = getLocalBounds().reduced (4, 8);
+    auto r = getLocalBounds().withTrimmedBottom (9).reduced (5, 5);
     remove.setBounds (r.removeFromRight (30)); r.removeFromRight (4);
     down.setBounds (r.removeFromRight (30));   r.removeFromRight (4);
     up.setBounds (r.removeFromRight (30));     r.removeFromRight (4);
@@ -85,15 +91,14 @@ Vst3Card::Vst3Card (const juce::String& n, const juce::String& m, const juce::St
 
 void Vst3Card::paint (juce::Graphics& g)
 {
+    wslook::plate (g, getLocalBounds().toFloat().withHeight (200.0f).reduced (4.0f), paper);
     auto r = getLocalBounds().reduced (30, 20);
-    g.setColour (juce::Colour (0xff5aa9e6));
-    g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
+    g.setColour (ink);
+    g.setFont (titleFont (30.0f));
     g.drawText (name, r.removeFromTop (40), juce::Justification::centredLeft);
-    g.setColour (juce::Colours::lightgrey);
-    g.setFont (juce::FontOptions (15.0f));
+    g.setFont (labelFont (18.0f));
     g.drawText (maker, r.removeFromTop (24), juce::Justification::centredLeft);
-    g.setColour (juce::Colours::grey);
-    g.setFont (juce::FontOptions (13.0f));
+    g.setFont (labelFont (16.0f));
     g.drawFittedText (info, r.removeFromTop (60).withTrimmedTop (8), juce::Justification::topLeft, 3);
 }
 
@@ -106,6 +111,9 @@ void Vst3Card::resized()
 WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     : AudioProcessorEditor (&p), processor (p)
 {
+    setLookAndFeel (&*look);
+    content.setLookAndFeel (&*look);             // so the controls have it as they are made
+
     viewport.setViewedComponent (&rowsHolder, false);
     viewport.setScrollBarsShown (true, false);
     content.addAndMakeVisible (viewport);
@@ -117,18 +125,17 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     // side and pan of the selected slot (for left / right captures, and for placing mono effects in the stereo field)
     for (auto* l : { &sideLabel, &panLabel, &alignLabel })
     {
-        l->setColour (juce::Label::textColourId, juce::Colours::lightgrey);
-        l->setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        l->setFont (titleFont (14.5f));
+        l->setBorderSize ({ 0, 0, 0, 4 });
         l->setJustificationType (juce::Justification::centredRight);
         content.addChildComponent (*l);
     }
-    sideLabel.setText ("SIDE", juce::dontSendNotification);
-    panLabel.setText ("PAN", juce::dontSendNotification);
-    alignLabel.setText ("ALIGN", juce::dontSendNotification);
+    sideLabel.setText ("Side", juce::dontSendNotification);
+    panLabel.setText ("Pan", juce::dontSendNotification);
+    alignLabel.setText ("Align", juce::dontSendNotification);
 
     // polarity and manual time align of the selected slot
     phaseBtn.setClickingTogglesState (true);
-    phaseBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a7bd5));
     phaseBtn.setTooltip ("Polarity: flip this instance's output (for lining up L / R captures, mics and parallel paths)");
     phaseBtn.onClick = [this]
     {
@@ -163,6 +170,7 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
         processor.setSlotAlign (chain(), processor.selectedSlot, (float) alignSlider.getValue());
         updateRowTag (processor.selectedSlot);
     };
+    alignSlider.updateText();
     content.addChildComponent (alignSlider);
     for (int i = 0; i < wsroute::kNumSides; ++i) sideBox.addItem (wsroute::sideName (i), i + 1);
     sideBox.setTooltip ("Stereo: both sides (Pan is a balance).  Left only / Right only: the slot works on that side only and the other "
@@ -197,6 +205,7 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
         processor.setSlotPan (chain(), processor.selectedSlot, (float) (panSlider.getValue() / 100.0));
         updateRowTag (processor.selectedSlot);
     };
+    panSlider.updateText();
     content.addChildComponent (panSlider);
     if (juce::JUCEApplicationBase::isStandaloneApp()) content.addAndMakeVisible (fullBtn);
     fullBtn.setTooltip ("Fill the whole screen (the same as the maximise button in the title bar)");
@@ -207,9 +216,9 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     rigsBtn.onClick = [this] { showRigsMenu(); };
 
     // input strip: which input feeds the chain, and the input gate
-    inputLabel.setText ("INPUT", juce::dontSendNotification);
-    inputLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
-    inputLabel.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    inputLabel.setText ("Input", juce::dontSendNotification);
+    inputLabel.setFont (titleFont (15.0f));
+    inputLabel.setBorderSize ({ 0, 0, 0, 0 });
     content.addAndMakeVisible (inputLabel);
     inputBox.addItemList ({ "Input 1", "Input 2", "Inputs 1+2" }, 1);
     inputBox.setTooltip ("Input 1: left only (on both sides).  Input 2: right only (on both sides).  Inputs 1+2: both as they are.");
@@ -225,12 +234,13 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     gateOn.setTooltip ("Input noise gate: silences the chain when you stop playing (hum and hiss between notes)");
     gateAtt = std::make_unique<BA> (processor.apvts, "gate", gateOn);
     content.addAndMakeVisible (gateLed);
-    setupStripSlider (gateThr,  gateThrL,  "THRESHOLD", " dB");
-    setupStripSlider (gateHold, gateHoldL, "HOLD",      " ms");
-    setupStripSlider (gateRel,  gateRelL,  "RELEASE",   " ms");
+    setupStripSlider (gateThr,  gateThrL,  "Threshold", " dB");
+    setupStripSlider (gateHold, gateHoldL, "Hold",      " ms");
+    setupStripSlider (gateRel,  gateRelL,  "Release",   " ms");
     thrAtt  = std::make_unique<SA> (processor.apvts, "gatethr",  gateThr);
     holdAtt = std::make_unique<SA> (processor.apvts, "gatehold", gateHold);
     relAtt  = std::make_unique<SA> (processor.apvts, "gaterel",  gateRel);
+    bypassAll.getProperties().set ("red", true);
     content.addAndMakeVisible (bypassAll);
     bypassAtt = std::make_unique<BA> (processor.apvts, "bypass", bypassAll);
 
@@ -240,7 +250,8 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
         const int c = WorkshopProcessor::kDisplayOrder[k];
         auto t = std::make_unique<LaneTab> (c);
         t->setClickingTogglesState (false);
-        t->setColour (juce::TextButton::buttonOnColourId, accent.withAlpha (0.55f));
+        t->setColour (juce::TextButton::buttonOnColourId, ink);
+        t->setColour (juce::TextButton::textColourOnId, paper);
         t->onClick = [this, c] { setPatchbayShown (false); selectChain (c); };
         t->onDrop = [this, c] (int fromChain, int from, bool copy) { moveOrCopy (fromChain, from, c, -1, copy); };
         content.addAndMakeVisible (*t);
@@ -259,8 +270,7 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     content.addChildComponent (*patchbay);
     content.addAndMakeVisible (busOn);
     busAtt = std::make_unique<BA> (processor.apvts, "buson", busOn);
-    statusLabel.setColour (juce::Label::textColourId, juce::Colour (0xffe8b84a));
-    statusLabel.setFont (juce::FontOptions (13.0f));
+    statusLabel.setFont (labelFont (16.0f));
     statusLabel.setMinimumHorizontalScale (0.7f);
     content.addAndMakeVisible (statusLabel);
 
@@ -270,13 +280,14 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     master.setDoubleClickReturnValue (true, 0.0);
     content.addAndMakeVisible (master);
     masterAtt = std::make_unique<SA> (processor.apvts, "master", master);
-    masterLabel.setText ("MASTER", juce::dontSendNotification);
-    masterLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
+    masterLabel.setText ("Master", juce::dontSendNotification);
+    masterLabel.setFont (titleFont (16.0f));
+    masterLabel.setBorderSize ({ 0, 0, 0, 0 });
     content.addAndMakeVisible (masterLabel);
 
     muteBtn.setClickingTogglesState (true);
-    muteBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd0342c));
-    muteBtn.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    muteBtn.setColour (juce::TextButton::buttonOnColourId, hot);
+    muteBtn.setColour (juce::TextButton::textColourOnId, paper);
     muteBtn.setTooltip ("Silences The Workshop's output. Everything keeps running, so you can still tune, and see your input.");
     content.addAndMakeVisible (muteBtn);
     muteAtt = std::make_unique<BA> (processor.apvts, "mute", muteBtn);
@@ -288,8 +299,9 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     mix.setTooltip ("Output dry/wet. 0 % is your dry input, 100 % is the full rig. The dry is delayed to match the rig's latency.");
     content.addAndMakeVisible (mix);
     mixAtt = std::make_unique<SA> (processor.apvts, "mix", mix);
-    mixLabel.setText ("MIX", juce::dontSendNotification);
-    mixLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
+    mixLabel.setText ("Mix", juce::dontSendNotification);
+    mixLabel.setFont (titleFont (16.0f));
+    mixLabel.setBorderSize ({ 0, 0, 0, 0 });
     content.addAndMakeVisible (mixLabel);
     content.addAndMakeVisible (meterL);
     content.addAndMakeVisible (meterR);
@@ -337,6 +349,8 @@ WorkshopEditor::~WorkshopEditor()
     processor.cancelScan();
     if (scanThread != nullptr) scanThread->stopThread (70000);
     closeEmbedded();                      // the effect window must go before anything else
+    content.setLookAndFeel (nullptr);
+    setLookAndFeel (nullptr);
     processor.editorBeingDeleted (this);  // plugin wrappers do this too; a program that builds The Workshop in may not
 }
 
@@ -350,8 +364,8 @@ void WorkshopEditor::setupStripSlider (juce::Slider& sl, juce::Label& l, const j
     sl.setTextValueSuffix (suffix);
     content.addAndMakeVisible (sl);
     l.setText (title, juce::dontSendNotification);
-    l.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
-    l.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    l.setFont (titleFont (14.5f));
+    l.setBorderSize ({ 0, 0, 0, 0 });
     content.addAndMakeVisible (l);
 }
 
@@ -379,6 +393,7 @@ void WorkshopEditor::showRigsMenu()
     for (int f = 0; f < folderNames.size(); ++f) m.addSubMenu (folderNames[f], folderMenus[(size_t) f]);
 
     juce::Component::SafePointer<WorkshopEditor> safe (this);
+    m.setLookAndFeel (&*look);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&rigsBtn),
                      [safe, rigs] (int result)
                      {
@@ -393,6 +408,7 @@ void WorkshopEditor::showPacksMenu()
     m.addItem (1, "Export pack...  (rigs with their IRs and NAM models: a .zip for Windows, Mac and Linux, + Windows installer)");
     m.addItem (2, "Import pack...  (.zip, or a pack installer .exe)");
     juce::Component::SafePointer<WorkshopEditor> safe (this);
+    m.setLookAndFeel (&*look);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&packsBtn),
                      [safe] (int r)
                      {
@@ -434,7 +450,7 @@ void WorkshopEditor::exportPack()
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned (dlg);
     o.dialogTitle = "Export a pack";
-    o.dialogBackgroundColour = juce::Colour (0xff1c1f26);
+    o.dialogBackgroundColour = steel;
     o.escapeKeyTriggersCloseButton = true;
     o.useNativeTitleBar = true;
     o.resizable = true;
@@ -539,8 +555,8 @@ void WorkshopEditor::updateTabs()
         t->setButtonText (text);
         const bool sel = c == chain() && ! patchbayShown;
         t->setToggleState (sel, juce::dontSendNotification);
-        t->setColour (juce::TextButton::buttonColourId, sel ? accent.withAlpha (0.55f) : juce::Colour (0xff2b2d33));
-        t->setColour (juce::TextButton::textColourOffId, lane >= 0 && ! plan.plays[lane] ? juce::Colours::grey : juce::Colours::white);
+        t->setColour (juce::TextButton::buttonColourId, sel ? ink : paper);
+        t->setColour (juce::TextButton::textColourOffId, ink.withAlpha (lane >= 0 && ! plan.plays[lane] ? 0.5f : 1.0f));
 
         juce::String tip = WorkshopProcessor::chainName (c);
         if (lane >= 0)
@@ -554,7 +570,7 @@ void WorkshopEditor::updateTabs()
         if (summary.isNotEmpty()) tip << "\n" << summary;
         t->setTooltip (tip + "\nDrop an effect here to move it (hold Ctrl to copy).");
     }
-    patchBtn.setColour (juce::TextButton::buttonColourId, patchbayShown ? accent.withAlpha (0.55f) : juce::Colour (0xff2b2d33));
+    patchBtn.setColour (juce::TextButton::buttonColourId, patchbayShown ? light : paper);
 }
 
 void WorkshopEditor::setPatchbayShown (bool show)
@@ -627,6 +643,7 @@ void WorkshopEditor::showRowMenu (int index)
     m.addSubMenu ("Copy to (a second instance, same settings)", copy);
     juce::Component::SafePointer<WorkshopEditor> safe (this);
     const int from = chain();
+    m.setLookAndFeel (&*look);
     m.showMenuAsync (juce::PopupMenu::Options(), [safe, from, index] (int r)
     {
         if (safe == nullptr || r <= 0) return;
@@ -797,6 +814,8 @@ void WorkshopEditor::showEmbedded()
     embedded.reset (target->createEditorIfNeeded());
     if (embedded == nullptr) return;
 
+    // Its panel keeps its own look: whatever it has now (its own, or JUCE's), not The Workshop's.
+    embedded->setLookAndFeel (&embedded->getLookAndFeel());
     embedded->setResizable (false, false);       // the effect window is sized by this program, not by its own corner
     embeddedBaseW = juce::jmax (100, embedded->getWidth());
     embeddedBaseH = juce::jmax (100, embedded->getHeight());
@@ -819,7 +838,9 @@ void WorkshopEditor::layoutEmbedded()
                                       (float) effectArea.getHeight() / (float) embeddedBaseH);
     const int w = juce::jmax (50, juce::roundToInt ((float) embeddedBaseW * s));
     const int h = juce::jmax (50, juce::roundToInt ((float) embeddedBaseH * s));
-    embedded->setBounds (effectArea.withSizeKeepingCentre (w, h));
+    const auto to = effectArea.withSizeKeepingCentre (w, h);
+    if (to != embedded->getBounds()) repaint();                // the wooden frame around it moves too
+    embedded->setBounds (to);
 }
 
 void WorkshopEditor::showFolderMenu()
@@ -829,6 +850,7 @@ void WorkshopEditor::showFolderMenu()
     m.addItem (2, "IR library  (AppData / Roaming / The Workshop / IRs)");
     m.addItem (3, "NAM library  (AppData / Roaming / The Workshop / NAMs)");
     m.addItem (4, "Program data folder  (AppData / Roaming / The Workshop)");
+    m.setLookAndFeel (&*look);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&folderBtn),
                      [] (int r)
                      {
@@ -858,6 +880,7 @@ void WorkshopEditor::showAddMenu()
     m.addItem (1001, processor.scanning.load() ? "Stop VST3 scan" : "Scan for VST3 plugins");
 
     juce::Component::SafePointer<WorkshopEditor> safe (this);
+    m.setLookAndFeel (&*look);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addBtn),
                      [safe] (int result)
                      {
@@ -923,7 +946,7 @@ void WorkshopEditor::pickVst3()
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned (picker);
     o.dialogTitle = "Add a VST3 plugin to " + WorkshopProcessor::chainName (chain());
-    o.dialogBackgroundColour = juce::Colour (0xff1c1f26);
+    o.dialogBackgroundColour = steel;
     o.escapeKeyTriggersCloseButton = true;
     o.useNativeTitleBar = true;
     o.resizable = true;
@@ -931,51 +954,122 @@ void WorkshopEditor::pickVst3()
 }
 
 //==============================================================================
-void WorkshopEditor::paint (juce::Graphics& g)
+void WorkshopEditor::drawScene (juce::Graphics& g) const
 {
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1b1c20), 0.0f, 0.0f,
-                                             juce::Colour (0xff0b0b0d), 0.0f, (float) getHeight(), false));
-    g.fillAll();
+    using R = juce::Rectangle<float>;
+    g.fillAll (ink);
     g.addTransform (contentTransform());
 
-    g.setColour (accent);
-    g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
-    g.drawText ("THE WORKSHOP", juce::Rectangle<int> (20, 14, 360, 44), juce::Justification::centredLeft);
+    // the wooden frame, and the painted panel in it
+    const R all (0, 0, (float) baseW, (float) baseH);
+    constexpr float f = 11.0f;
+    wslook::plank (g, all.withHeight (f), 1);
+    wslook::plank (g, all.withTrimmedTop ((float) baseH - f), 2);
+    wslook::plank (g, all.withWidth (f).reduced (0, f), 3);
+    wslook::plank (g, all.withTrimmedLeft ((float) baseW - f).reduced (0, f), 4);
+    g.setColour (ink);
+    for (auto a : { all.getTopLeft(), all.getTopRight(), all.getBottomLeft(), all.getBottomRight() })       // mitred corners
+        g.drawLine ({ a, a + (all.getCentre() - a).transformedBy (juce::AffineTransform::scale (f / (all.getWidth() * 0.5f), f / (all.getHeight() * 0.5f))) }, 1.4f);
+    const auto panel = all.reduced (f);
+    g.fillRect (panel);
+    g.setColour (mint);
+    g.fillRect (panel.reduced (1.8f));
+    wslook::brushed (g, panel, 420, 1938);
 
-    auto panel = [&] (juce::Rectangle<int> r)
+    for (auto c : { juce::Point<float> (27, 29), juce::Point<float> ((float) baseW - 27, 29),
+                    juce::Point<float> (27, (float) baseH - 26), juce::Point<float> ((float) baseW - 27, (float) baseH - 26) })
+        wslook::screw (g, c, 5.0f, c.x * 0.37f + c.y);
+
+    g.setColour (ink);
+    g.setFont (titleFont (40.0f));
+    g.drawText ("The Workshop", juce::Rectangle<int> (44, 12, 300, 50), juce::Justification::centredLeft, false);
+    g.setFont (capsFont (16.0f));
+    g.drawText ("Every tool on its shelf", juce::Rectangle<int> (300, 24, 260, 34), juce::Justification::centredLeft, false);
+
+    for (auto r : { stripArea, masterArea })
     {
-        g.setColour (panelFill);
-        g.fillRoundedRectangle (r.toFloat(), 10.0f);
-        g.setColour (accent.withAlpha (0.22f));
-        g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.0f, 1.0f);
-    };
-    panel (leftPanel);
-    panel (rightPanel);
-    panel (stripArea);
+        wslook::plate (g, r.toFloat());
+        wslook::brushed (g, r.toFloat(), 60, r.getY());
+    }
+    wslook::plate (g, leftPanel.toFloat());
+    wslook::brushed (g, leftPanel.toFloat(), 60, 5);
 
-    g.setColour (juce::Colours::lightgrey);
-    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-
-    if (patchbayShown) {}
-    else if (auto* slot = processor.getSlot (chain(), processor.selectedSlot))
+    // striped wallpaper behind the effect
+    const auto wall = rightPanel.toFloat();
+    wslook::plate (g, wall, mint);
     {
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (rightPanel.reduced (2));
+        juce::Random rnd (1938);
+        g.setColour (ink);
+        for (float x = wall.getX() + 5.0f; x < wall.getRight(); x += 6.0f)
+            wslook::cutLine (g, { x + rnd.nextFloat(), wall.getY() - 120.0f }, { x + rnd.nextFloat(), wall.getBottom() + 120.0f }, 1.6f + rnd.nextFloat() * 0.8f);
+    }
+
+    // the numbers under the output meters
+    g.setColour (ink);
+    g.setFont (labelFont (12.0f));
+    for (int db : { -60, -48, -36, -24, -12, -6, 0, 6 })
+    {
+        const float x = (float) scaleArea.getX() + (float) scaleArea.getWidth() * PeakMeter::at ((float) db);
+        const auto box = R (30.0f, (float) scaleArea.getHeight()).withCentre ({ x, (float) scaleArea.getCentreY() });
+        g.drawText (db > 0 ? "+" + juce::String (db) : juce::String (db), box.constrainedWithin (scaleArea.toFloat()),
+                    db == -60 ? juce::Justification::centredLeft : db == 6 ? juce::Justification::centredRight : juce::Justification::centred, false);
+    }
+
+    g.setFont (titleFont (16.0f));
+    g.drawText ("Umberfield Audio", juce::Rectangle<int> (baseW - 200, baseH - 37, 158, 22), juce::Justification::centredRight, false);
+}
+
+// a picture frame around the effect's panel
+void WorkshopEditor::drawFrame (juce::Graphics& g, juce::Rectangle<int> around) const
+{
+    constexpr int f = 8;
+    const auto out = around.expanded (f);
+    int seed = 11;
+    for (auto side : { out.withHeight (f), out.withTrimmedTop (out.getHeight() - f), out.withWidth (f).reduced (0, f), out.withTrimmedLeft (out.getWidth() - f).reduced (0, f) })
+    {
+        ++seed;
+        if (! g.clipRegionIntersects (side.expanded (2))) continue;      // a moving meter in the effect does not redraw the frame
+        wslook::plank (g, side.toFloat(), seed);
+        g.setColour (ink);
+        g.drawRect (out, 2);
+        g.drawRect (around.expanded (2), 2);
+    }
+}
+
+void WorkshopEditor::paint (juce::Graphics& g)
+{
+    scene.paint (g, getWidth(), getHeight(), [this] (juce::Graphics& ig) { drawScene (ig); });
+    g.addTransform (contentTransform());
+
+    if (patchbayShown) return;
+    if (auto* slot = processor.getSlot (chain(), processor.selectedSlot))
+    {
+        if (embedded != nullptr) drawFrame (g, embedded->getBounds());
+        if (! g.clipRegionIntersects (captionBar.expanded (4))) return;
+        wslook::plate (g, captionBar.toFloat());
         auto cap = captionArea;
-        g.setColour (accent);
-        g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-        g.drawText (slot->name(), cap.removeFromLeft (260), juce::Justification::centredLeft);
-        g.setColour (juce::Colours::grey);
-        g.setFont (juce::FontOptions (12.0f));
-        g.drawText (slot->isVst3 ? juce::String ("Hosted VST3 plugin") : juce::String (effectInfo (slot->type).blurb), cap, juce::Justification::centredLeft);
+        g.setColour (ink);
+        g.setFont (titleFont (19.0f));
+        const auto name = slot->name();
+        const int w = juce::jmin (cap.getWidth(), juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont (19.0f), name)) + 12);
+        g.drawText (name, cap.removeFromLeft (w), juce::Justification::centredLeft);
+        if (cap.getWidth() < 90) return;
+        g.setFont (labelFont (14.0f));
+        g.drawFittedText (slot->isVst3 ? juce::String ("Hosted VST3 plugin") : juce::String (effectInfo (slot->type).blurb), cap, juce::Justification::centredLeft, 2, 0.9f);
     }
     else
     {
-        g.setColour (juce::Colours::grey);
-        g.setFont (juce::FontOptions (16.0f));
         const int lane = WorkshopProcessor::laneOfChain (chain());
         const juce::String msg = lane < 0 ? juce::String ("The stereo bus runs on the mix of the lanes. Click  + Add effect  to add to it.")
                                : lane == 0 ? juce::String ("Click  + Add effect  to start building lane A, or open TheVirtualPatchbay to route the lanes.")
                                : WorkshopProcessor::chainName (chain()) + " is empty. Add effects here, or drag them in from another lane.";
-        g.drawText (msg, effectArea, juce::Justification::centred);
+        const auto card = effectArea.withSizeKeepingCentre (660, 70);
+        wslook::plate (g, card.toFloat(), paper);
+        g.setColour (ink);
+        g.setFont (labelFont (19.0f));
+        g.drawText (msg, card, juce::Justification::centred);
     }
 }
 
@@ -990,7 +1084,8 @@ void WorkshopEditor::layout()
 {
     auto area = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (16);
     auto header = area.removeFromTop (46);
-    bypassAll.setBounds (header.removeFromRight (110).withSizeKeepingCentre (110, 28)); header.removeFromRight (8);
+    header.removeFromRight (24);                       // the screw in the corner
+    bypassAll.setBounds (header.removeFromRight (100).withSizeKeepingCentre (100, 28)); header.removeFromRight (10);
     if (juce::JUCEApplicationBase::isStandaloneApp())
     { fullBtn.setBounds (header.removeFromRight (90).withSizeKeepingCentre (90, 28)); header.removeFromRight (14); }
     packsBtn.setBounds (header.removeFromRight (70).withSizeKeepingCentre (70, 28));     header.removeFromRight (6);
@@ -1019,10 +1114,11 @@ void WorkshopEditor::layout()
     }
     area.removeFromTop (8);
 
-    statusLabel.setBounds (area.removeFromBottom (20));
-    auto bottom = area.removeFromBottom (44);
+    statusLabel.setBounds (area.removeFromBottom (20).withTrimmedLeft (24).withTrimmedRight (190));
+    masterArea = area.removeFromBottom (44);
+    auto bottom = masterArea.reduced (12, 6);
     area.removeFromBottom (8);
-    masterLabel.setBounds (bottom.removeFromLeft (70));
+    masterLabel.setBounds (bottom.removeFromLeft (60));
     muteBtn.setBounds (bottom.removeFromLeft (76).withSizeKeepingCentre (76, 30));
     bottom.removeFromLeft (10);
     master.setBounds (bottom.removeFromLeft (290));
@@ -1030,8 +1126,10 @@ void WorkshopEditor::layout()
     mixLabel.setBounds (bottom.removeFromLeft (44));
     mix.setBounds (bottom.removeFromLeft (300));
     bottom.removeFromLeft (16);
-    meterL.setBounds (bottom.removeFromTop (18).reduced (0, 2));
-    meterR.setBounds (bottom.removeFromTop (18).reduced (0, 2));
+    meterL.setBounds (bottom.removeFromTop (10));
+    bottom.removeFromTop (1);
+    meterR.setBounds (bottom.removeFromTop (10));
+    scaleArea = bottom;
 
     leftPanel = area.removeFromLeft (360);
     area.removeFromLeft (12);
@@ -1060,9 +1158,9 @@ void WorkshopEditor::layout()
         rows[i]->setBounds (0, (int) i * (rowH + 4), w, rowH);
 
     auto rp = rightPanel.reduced (10);
-    captionArea = rp.removeFromTop (30);
+    captionBar = rp.removeFromTop (34);
     {
-        auto r = captionArea;
+        auto r = captionBar.reduced (8, 2);
         alignSlider.setBounds (r.removeFromRight (240).withSizeKeepingCentre (240, 24));
         alignLabel.setBounds (r.removeFromRight (46));
         r.removeFromRight (8);
@@ -1075,8 +1173,8 @@ void WorkshopEditor::layout()
         sideLabel.setBounds (r.removeFromRight (40));
         captionArea = r;
     }
-    rp.removeFromTop (4);
+    rp.removeFromTop (12);
     effectArea = rp;
-    if (patchbay != nullptr) patchbay->setBounds (rightPanel.reduced (10));
+    if (patchbay != nullptr) patchbay->setBounds (rightPanel.reduced (2));
     layoutEmbedded();
 }

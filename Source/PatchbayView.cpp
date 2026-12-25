@@ -2,8 +2,11 @@
 
 namespace
 {
-    const juce::Colour accent { 0xfff0a030 };
-    const juce::Colour laneColour[wslane::kNumLanes] = { juce::Colour (0xfff0a030), juce::Colour (0xff35c2c2), juce::Colour (0xffb07cf0), juce::Colour (0xff6fd36f) };
+    using namespace wslook::colour;
+    using wslook::titleFont;
+    using wslook::labelFont;
+    const auto& laneColour = wslook::colour::lane;
+    const juce::Colour idle = steel.interpolatedWith (mint, 0.6f);       // the plate of a lane that plays nothing
     constexpr int topBar = 40;
 
     juce::String panText (double v)
@@ -20,32 +23,42 @@ namespace
         return s.startsWithChar ('L') || s.startsWithChar ('-') ? -v : v;
     }
 
-    void drawNode (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& title, const juce::String& sub, juce::Colour c, bool on = true)
+    void drawNode (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& title, const juce::String& sub, bool on = true)
     {
-        g.setColour (juce::Colour (0xff15171c));
-        g.fillRoundedRectangle (r, 8.0f);
-        g.setColour (c.withAlpha (on ? 0.8f : 0.25f));
-        g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.4f);
-        g.setColour (on ? juce::Colours::white : juce::Colours::grey);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        wslook::plate (g, r, on ? steel : idle);
+        g.setColour (ink.withAlpha (on ? 1.0f : 0.5f));
+        g.setFont (titleFont (16.0f));
         g.drawFittedText (title, r.reduced (4).toNearestInt().removeFromTop ((int) r.getHeight() / 2 + 6), juce::Justification::centredBottom, 2);
-        g.setColour (juce::Colours::grey);
-        g.setFont (juce::FontOptions (10.5f));
+        g.setFont (labelFont (13.0f));
         g.drawFittedText (sub, r.reduced (4).toNearestInt().withTrimmedTop ((int) r.getHeight() / 2 + 8), juce::Justification::centredTop, 3);
+    }
+
+    void plug (juce::Graphics& g, juce::Point<float> at, juce::Colour c)
+    {
+        g.setColour (ink); g.fillEllipse (juce::Rectangle<float> (12, 12).withCentre (at));
+        g.setColour (c);   g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (at));
     }
 
     void cable (juce::Graphics& g, juce::Point<float> a, juce::Point<float> b, juce::Colour c, bool live)
     {
-        juce::Path p;
-        p.startNewSubPath (a);
-        const float dx = juce::jmax (30.0f, std::abs (b.x - a.x) * 0.5f);
-        p.cubicTo (a.x + dx, a.y, b.x - dx, b.y, b.x, b.y);
-        g.setColour (juce::Colours::black.withAlpha (0.5f));
-        g.strokePath (p, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour (c.withAlpha (live ? 0.95f : 0.3f));
-        g.strokePath (p, juce::PathStrokeType (2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (a));
-        g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (b));
+        wslook::cable (g, wslook::cableCurve (a, b), c, live);
+        plug (g, a, c);
+        plug (g, b, c);
+    }
+
+    void drawLevel (juce::Graphics& g, juce::Rectangle<float> m, float db)        // upright, on ivory paper
+    {
+        g.setColour (ink);
+        g.fillRect (m.expanded (1.5f));
+        g.setColour (ivory);
+        g.fillRect (m);
+        const auto part = [&] (float v) { return juce::jlimit (0.0f, 1.0f, (v + 60.0f) / 66.0f); };
+        g.setColour (wslook::levelColour (db));
+        g.fillRect (m.withTrimmedTop (m.getHeight() * (1.0f - part (db))));
+        g.setColour (ink.withAlpha (0.55f));
+        for (float v = -48.0f; v < 0.0f; v += 12.0f) g.fillRect (m.getX(), m.getY() + m.getHeight() * (1.0f - part (v)), m.getWidth() * 0.5f, 1.0f);
+        g.setColour (hot);
+        g.fillRect (m.getX(), m.getY() + m.getHeight() * (1.0f - part (0.0f)), m.getWidth(), 1.5f);
     }
 }
 
@@ -55,7 +68,6 @@ WorkshopPatchbayView::LaneBox::LaneBox (WorkshopPatchbayView& o, int l) : owner 
     auto& ln = owner.processor.getLane (lane);
 
     post.setClickingTogglesState (true);
-    post.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a7bd5));
     post.setTooltip ("Send point. Off (pre-fader): later lanes get this lane straight after its effects.  On (post-fader): they get it "
                      "after its LEVEL, PAN, polarity and mute, so a split panned L64 / R64 keeps its panning when both sides go into one lane. "
                      "An empty post-fader lane works as a level / pan stage.");
@@ -104,22 +116,21 @@ WorkshopPatchbayView::LaneBox::LaneBox (WorkshopPatchbayView& o, int l) : owner 
 
     for (auto* lb : { &levelL, &panL, &alignL })
     {
-        lb->setColour (juce::Label::textColourId, juce::Colours::grey);
-        lb->setFont (juce::FontOptions (10.5f, juce::Font::bold));
+        lb->setFont (titleFont (13.5f));
+        lb->setBorderSize ({ 0, 0, 0, 0 });
         addAndMakeVisible (*lb);
     }
-    levelL.setText ("LEVEL", juce::dontSendNotification);
-    panL.setText ("PAN", juce::dontSendNotification);
-    alignL.setText ("ALIGN", juce::dontSendNotification);
+    levelL.setText ("Level", juce::dontSendNotification);
+    panL.setText ("Pan", juce::dontSendNotification);
+    alignL.setText ("Align", juce::dontSendNotification);
 
     mute.setTooltip ("Mute the lane (it keeps running, so unmuting is seamless)");
     solo.setTooltip ("Solo: hear only the soloed lanes");
     invert.setTooltip ("Flip the lane's polarity (for lining up parallel paths)");
     edit.setTooltip ("Show this lane's effects in the chain list");
     for (auto* b : { &mute, &solo, &invert }) b->setClickingTogglesState (true);
-    mute.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffb8452f));
-    solo.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffc9a400));
-    invert.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a7bd5));
+    mute.setColour (juce::TextButton::buttonOnColourId, hot);
+    mute.setColour (juce::TextButton::textColourOnId, paper);
     mute.onClick   = [this, &ln] { ln.mute = mute.getToggleState(); owner.repaint(); };
     solo.onClick   = [this, &ln] { ln.solo = solo.getToggleState(); owner.repaint(); };
     invert.onClick = [this, &ln] { ln.invert = invert.getToggleState(); };
@@ -163,16 +174,19 @@ void WorkshopPatchbayView::LaneBox::paint (juce::Graphics& g)
 {
     const auto& p = owner.plan;
     const bool plays = p.plays[lane];
-    auto r = getLocalBounds().toFloat().reduced (1.0f);
-    g.setColour (hover ? laneColour[lane].withAlpha (0.18f) : juce::Colour (plays ? 0xff1a1d23 : 0xff131418));
-    g.fillRoundedRectangle (r, 8.0f);
-    g.setColour (laneColour[lane].withAlpha (plays ? 0.85f : 0.3f));
-    g.drawRoundedRectangle (r, 8.0f, hover ? 2.4f : 1.4f);
-    g.fillRoundedRectangle (r.withWidth (6.0f), 3.0f);
+    auto r = getLocalBounds().toFloat().reduced (1.0f).withTrimmedRight (2.0f).withTrimmedBottom (2.0f);
+    wslook::plate (g, r, hover ? light : plays ? steel : idle);
+    {
+        const auto band = r.reduced (2.0f, 3.0f).withWidth (6.0f);        // the colour of its cables
+        g.setColour (laneColour[lane]);
+        g.fillRect (band);
+        g.setColour (ink);
+        g.fillRect (band.withX (band.getRight()).withWidth (1.4f));
+    }
 
     auto head = getLocalBounds().reduced (14, 6).removeFromTop (22);
-    g.setColour (laneColour[lane]);
-    g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+    g.setColour (ink);
+    g.setFont (titleFont (18.0f));
     g.drawText (wslane::laneName (lane), head.removeFromLeft (70), juce::Justification::centredLeft);
 
     const int chain = WorkshopProcessor::laneChain (lane);
@@ -183,63 +197,48 @@ void WorkshopPatchbayView::LaneBox::paint (juce::Graphics& g)
     else if (summary.isEmpty()) state = "dry (no effects)";
     else if (! p.heard[lane]) state = "feeds other lanes only";
     else if (! p.audible[lane]) state = "muted";
-    g.setColour (plays ? juce::Colours::lightgrey : juce::Colours::grey);
-    g.setFont (juce::FontOptions (12.0f));
+    g.setColour (ink.withAlpha (plays ? 1.0f : 0.65f));
+    g.setFont (labelFont (16.0f));
     g.drawText (summary.isNotEmpty() ? summary : state, head, juce::Justification::centredLeft, true);
     if (summary.isNotEmpty() && state.isNotEmpty())
     {
-        g.setColour (juce::Colour (0xffe8b84a));
-        g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+        g.setColour (hot);
+        g.setFont (labelFont (13.0f));
         g.drawText (state.toUpperCase(), getLocalBounds().reduced (14, 6).removeFromTop (22).withTrimmedRight (28), juce::Justification::centredRight);
     }
 
     // its cables in
-    g.setColour (juce::Colours::grey);
-    g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("Hears " + WorkshopPatchbayView::cablesText (owner.processor.getLane (lane).from.load() & ((2u << lane) - 1u)),
-                getLocalBounds().reduced (14, 6).withTrimmedTop (26).removeFromTop (26).withWidth (juce::jmax (60, phaseArea.getX() - 20)), juce::Justification::centredLeft, true);
+    g.setColour (ink.withAlpha (0.8f));
+    g.setFont (labelFont (15.0f));
+    g.drawFittedText ("Hears " + WorkshopPatchbayView::cablesText (owner.processor.getLane (lane).from.load() & ((2u << lane) - 1u)),
+                getLocalBounds().reduced (14, 6).withTrimmedTop (26).removeFromTop (26).withWidth (juce::jmax (60, phaseArea.getX() - 20)), juce::Justification::centredLeft, 1, 0.75f);
 
     // level meter (the lane in the mix), on the right edge
-    {
-        auto m = meterArea.toFloat();
-        g.setColour (juce::Colour (0xff0b0c0f));
-        g.fillRoundedRectangle (m, 2.0f);
-        const float f = juce::jlimit (0.0f, 1.0f, (meterDb + 60.0f) / 66.0f);
-        const auto fill = m.withTrimmedTop (m.getHeight() * (1.0f - f));
-        g.setColour (meterDb > -3.0f ? juce::Colour (0xfff85149) : meterDb > -12.0f ? juce::Colour (0xffd29922) : juce::Colour (0xff3fb950));
-        g.fillRoundedRectangle (fill, 2.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.35f));
-        g.fillRect (m.getX(), m.getY() + m.getHeight() * (6.0f / 66.0f), m.getWidth(), 1.0f);    // 0 dB
-    }
+    drawLevel (g, meterArea.toFloat(), meterDb);
 
     // phase match against the rest of the mix: -1 (cancelling) .. +1 (in phase)
     {
         auto r2 = phaseArea;
-        g.setColour (juce::Colours::grey);
-        g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
-        g.drawText ("PHASE", r2.removeFromLeft (44), juce::Justification::centredLeft);
-        auto bar = r2.withSizeKeepingCentre (r2.getWidth(), 10).toFloat();
-        g.setColour (juce::Colour (0xff0b0c0f));
-        g.fillRoundedRectangle (bar, 3.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.3f));
-        g.fillRect (bar.getCentreX(), bar.getY() - 2, 1.0f, bar.getHeight() + 4);
+        g.setColour (ink);
+        g.setFont (titleFont (13.5f));
+        g.drawText ("Phase", r2.removeFromLeft (44), juce::Justification::centredLeft);
+        const auto bar = r2.withSizeKeepingCentre (r2.getWidth(), 12).toFloat();
+        g.fillRect (bar);
+        g.setColour (ivory);
+        g.fillRect (bar.reduced (1.5f));
         if (corrValid)
         {
             const float c = juce::jlimit (-1.0f, 1.0f, corr);
-            const float x0 = bar.getCentreX(), x1 = x0 + c * bar.getWidth() * 0.5f;
-            const auto col = c > 0.5f ? juce::Colour (0xff3fb950) : c > 0.0f ? juce::Colour (0xffd29922) : juce::Colour (0xfff85149);
-            g.setColour (col);
-            g.fillRoundedRectangle (juce::Rectangle<float> (juce::jmin (x0, x1), bar.getY(), std::abs (x1 - x0), bar.getHeight()), 3.0f);
-            g.setFont (juce::FontOptions (10.0f));
+            const float x0 = bar.getCentreX(), x1 = x0 + c * (bar.getWidth() * 0.5f - 1.5f);
+            g.setColour (c > 0.5f ? leaf : c > 0.0f ? light : hot);
+            g.fillRect (juce::Rectangle<float> (juce::jmin (x0, x1), bar.getY() + 1.5f, std::abs (x1 - x0), bar.getHeight() - 3.0f));
+            g.setColour (ink);
+            g.setFont (labelFont (13.0f));
             g.drawText (juce::String (c, 2), juce::Rectangle<int> (phaseArea.getRight() + 4, phaseArea.getY(), 32, phaseArea.getHeight()),
                         juce::Justification::centredLeft);
         }
-        else
-        {
-            g.setColour (juce::Colours::grey);
-            g.setFont (juce::FontOptions (10.0f));
-            g.drawText ("-", bar.toNearestInt(), juce::Justification::centred);
-        }
+        g.setColour (ink);
+        g.fillRect (bar.getCentreX() - 0.75f, bar.getY() - 2, 1.5f, bar.getHeight() + 4);
     }
 }
 
@@ -344,6 +343,7 @@ void WorkshopPatchbayView::showCableMenu (int src, int to, juce::Point<int> scre
     m.addSeparator();
     m.addItem (100, "Take this cable out");
     juce::Component::SafePointer<WorkshopPatchbayView> safe (this);
+    m.setLookAndFeel (&*look);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea ({ screen.x, screen.y, 1, 1 }), [safe, src, to] (int r)
     {
         if (safe == nullptr || r <= 0) return;
@@ -388,13 +388,12 @@ void WorkshopPatchbayView::dropCable (int src, juce::Point<float> pt)
 
 void WorkshopPatchbayView::Jack::paint (juce::Graphics& g)
 {
-    const auto c = src < 0 ? juce::Colours::lightgrey : laneColour[src];
-    const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (16.0f, 16.0f);
-    g.setColour (juce::Colour (0xff0b0c0f));
-    g.fillEllipse (r);
-    g.setColour (isMouseOverOrDragging() ? juce::Colours::white : c);
-    g.drawEllipse (r.reduced (1.2f), isMouseOverOrDragging() ? 3.0f : 2.2f);
-    g.fillEllipse (r.reduced (5.5f));
+    const auto c = getLocalBounds().toFloat().getCentre();
+    auto disc = [&] (float r, juce::Colour col) { g.setColour (col); g.fillEllipse (juce::Rectangle<float> (r * 2, r * 2).withCentre (c)); };
+    disc (11.0f, ink);
+    disc (9.4f, isMouseOverOrDragging() ? light : paper);
+    disc (6.4f, ink);
+    disc (3.0f, src < 0 ? steel : laneColour[src]);
 }
 
 void WorkshopPatchbayView::Jack::mouseDrag (const juce::MouseEvent& e) { owner.dragCable (src, e.getEventRelativeTo (&owner).position); }
@@ -469,8 +468,8 @@ WorkshopPatchbayView::Mixer::Mixer (WorkshopPatchbayView& o) : owner (o)
 
         s.level.updateText(); s.pan.updateText();
         for (auto* b : { &s.mute, &s.solo }) b->setClickingTogglesState (true);
-        s.mute.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffb8452f));
-        s.solo.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffc9a400));
+        s.mute.setColour (juce::TextButton::buttonOnColourId, hot);
+        s.mute.setColour (juce::TextButton::textColourOnId, paper);
         s.mute.setTooltip ("Mute this lane in the mix; lanes it feeds still hear it");
         s.solo.setTooltip ("Hear only the soloed lanes");
         s.mute.onClick = [this, &ln, &s] { ln.mixMute = s.mute.getToggleState(); owner.repaint(); };
@@ -530,34 +529,28 @@ void WorkshopPatchbayView::Mixer::resized()
 
 void WorkshopPatchbayView::Mixer::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff0f1114));
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
-    g.setColour (accent);
-    g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+    g.setColour (mint);
+    g.fillRect (getLocalBounds());
+    g.setColour (ink);
+    g.setFont (titleFont (22.0f));
     g.drawText ("Mix: how each lane comes in", getLocalBounds().reduced (18, 12).removeFromTop (34), juce::Justification::centredLeft);
     for (int i = 0; i < wslane::kNumLanes; ++i)
     {
         const auto& s = strips[(size_t) i];
         const bool in = owner.isConnected (i, kMix);
-        g.setColour (juce::Colour (in ? 0xff1a1d23 : 0xff131418));
-        g.fillRoundedRectangle (s.area.toFloat(), 8.0f);
-        g.setColour (laneColour[i].withAlpha (in ? 0.85f : 0.3f));
-        g.drawRoundedRectangle (s.area.toFloat().reduced (0.7f), 8.0f, 1.4f);
-        auto head = s.area.reduced (14, 10);
+        const auto a = s.area.toFloat();
+        wslook::plate (g, a, in ? steel : idle);
         g.setColour (laneColour[i]);
-        g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
-        g.drawText (wslane::laneName (i), head.removeFromTop (22), juce::Justification::centredLeft);
+        g.fillRect (a.reduced (3.0f, 2.0f).withHeight (6.0f));
+        g.setColour (ink);
+        g.fillRect (a.reduced (3.0f, 8.0f).withHeight (1.4f));
+        auto head = s.area.reduced (14, 12);
+        g.setFont (titleFont (19.0f));
+        g.drawText (wslane::laneName (i), head.removeFromTop (24), juce::Justification::centredLeft);
         const auto what = owner.processor.chainSummary (WorkshopProcessor::laneChain (i));
-        g.setColour (juce::Colours::grey);
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (labelFont (15.0f));
         g.drawText (what.isEmpty() ? juce::String ("no effects") : what, head.removeFromTop (20), juce::Justification::centredLeft, true);
-
-        const auto m = s.meter.toFloat();
-        const float db = in ? owner.boxes[(size_t) i]->meterDb : -60.0f;
-        g.setColour (juce::Colour (0xff0b0c0f));
-        g.fillRoundedRectangle (m, 2.0f);
-        g.setColour (db > -3.0f ? juce::Colour (0xfff85149) : db > -12.0f ? juce::Colour (0xffd29922) : juce::Colour (0xff3fb950));
-        g.fillRoundedRectangle (m.withTrimmedTop (m.getHeight() * (1.0f - juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f))), 2.0f);
+        drawLevel (g, s.meter.toFloat(), in ? owner.boxes[(size_t) i]->meterDb : -60.0f);
     }
 }
 
@@ -571,6 +564,8 @@ void WorkshopPatchbayView::setMixerShown (bool show)
 //==============================================================================
 WorkshopPatchbayView::WorkshopPatchbayView (WorkshopProcessor& p) : processor (p)
 {
+    setLookAndFeel (&*look);
+    setOpaque (true);
     for (int i = 0; i < wslane::kNumLanes; ++i)
     {
         boxes[(size_t) i] = std::make_unique<LaneBox> (*this, i);
@@ -591,8 +586,7 @@ WorkshopPatchbayView::WorkshopPatchbayView (WorkshopProcessor& p) : processor (p
     addAndMakeVisible (busEdit);
     addAndMakeVisible (busOn);
     busAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "buson", busOn);
-    hint.setColour (juce::Label::textColourId, juce::Colours::grey);
-    hint.setFont (juce::FontOptions (13.0f));
+    hint.setFont (labelFont (15.0f));
     hint.setMinimumHorizontalScale (1.0f);          // two lines rather than squeezed
     hint.setText ("Drag from a round jack to a lane or the Mix to add a cable. Click a cable to take it out, its tag for stereo or mono.", juce::dontSendNotification);
     addAndMakeVisible (hint);
@@ -600,7 +594,7 @@ WorkshopPatchbayView::WorkshopPatchbayView (WorkshopProcessor& p) : processor (p
     startTimerHz (24);
 }
 
-WorkshopPatchbayView::~WorkshopPatchbayView() { stopTimer(); }
+WorkshopPatchbayView::~WorkshopPatchbayView() { stopTimer(); setLookAndFeel (nullptr); }
 
 void WorkshopPatchbayView::refresh()
 {
@@ -628,7 +622,7 @@ juce::Rectangle<float> WorkshopPatchbayView::mixNode() const   { return juce::Re
 
 void WorkshopPatchbayView::resized()
 {
-    auto r = getLocalBounds();
+    auto r = getLocalBounds().reduced (10, 5);
     auto top = r.removeFromTop (topBar);
     configBtn.setBounds (top.removeFromLeft (150).withSizeKeepingCentre (150, 28));
     top.removeFromLeft (12);
@@ -650,39 +644,27 @@ void WorkshopPatchbayView::resized()
 
 void WorkshopPatchbayView::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff0f1114));
-    g.fillRoundedRectangle (diagram.toFloat(), 10.0f);
-    g.setColour (accent);
-    g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
-    g.drawText ("TheVirtualPatchbay", juce::Rectangle<int> (getWidth() - 420, 0, 250, topBar), juce::Justification::centredRight);
+    g.fillAll (mint);
+    g.setColour (ink);
+    g.setFont (titleFont (21.0f));
+    g.drawText ("TheVirtualPatchbay", juce::Rectangle<int> (getWidth() - 430, 5, 250, topBar), juce::Justification::centredRight);
 
     const bool busIsOn = processor.apvts.getRawParameterValue ("buson")->load() > 0.5f;
-    drawNode (g, inputNode(), "INPUT", "after input select and gate", juce::Colours::lightgrey);
-    drawNode (g, mixNode(), "MIX", "click for the mixer", accent);
+    drawNode (g, inputNode(), "Input", "after select\nand gate");
+    drawNode (g, mixNode(), "Mix", "click for\nthe mixer");
     const auto busSummary = processor.chainSummary (WorkshopProcessor::kBusChain);
-    drawNode (g, busNode(), "STEREO BUS", busIsOn ? (busSummary.isNotEmpty() ? busSummary : "empty") : "off", accent, busIsOn);
-    drawNode (g, outNode(), "OUT", "master", juce::Colours::lightgrey);
+    drawNode (g, busNode(), "Stereo bus", busIsOn ? (busSummary.isNotEmpty() ? busSummary : "empty") : "off", busIsOn);
+    drawNode (g, outNode(), "Out", "master");
 
     // cables: input -> lanes, lane -> lane (orthogonal, through the gaps between lanes), lanes -> mix
     const auto mixIn = mixNode().getRelativePoint (0.0f, 0.5f);
     int thruCount = 0;
     cables.clear();
-    auto curve = [] (juce::Point<float> a, juce::Point<float> b)
-    {
-        juce::Path p;
-        p.startNewSubPath (a);
-        const float dx = juce::jmax (30.0f, std::abs (b.x - a.x) * 0.5f);
-        p.cubicTo (a.x + dx, a.y, b.x - dx, b.y, b.x, b.y);
-        return p;
-    };
     auto add = [&g, this] (const juce::Path& p, juce::Point<float> z, juce::Colour col, bool live, int src, int to, float tagAt)
     {
-        const bool hot = hoverCable == (int) cables.size();
-        g.setColour (juce::Colours::black.withAlpha (0.5f));
-        g.strokePath (p, juce::PathStrokeType (hot ? 7.0f : 5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour (hot ? juce::Colours::white : col.withAlpha (live ? 0.95f : 0.4f));
-        g.strokePath (p, juce::PathStrokeType (hot ? 3.4f : 2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (z));
+        const bool under = hoverCable == (int) cables.size();
+        wslook::cable (g, p, col, live, under);
+        plug (g, z, col);
         cables.push_back ({ p, src, to, juce::Rectangle<float> (36.0f, 15.0f).withCentre (p.getPointAlongPath (p.getLength() * tagAt)) });
     };
     for (int i = 0; i < wslane::kNumLanes; ++i)
@@ -695,7 +677,7 @@ void WorkshopPatchbayView::paint (juce::Graphics& g)
             const auto z = b.inJack().translated (0.0f, 9.0f * (float) nIn++);
             const auto a = jackPoint (k);
             const bool live = plan.plays[i] && (k < 0 || plan.plays[k]);
-            if (k < 0) { add (curve (a, z), z, laneColour[i], live, k, i, 0.7f); continue; }
+            if (k < 0) { add (wslook::cableCurve (a, z), z, laneColour[i], live, k, i, 0.7f); continue; }
             auto& s = *boxes[(size_t) k];
             const float off = 7.0f * (float) thruCount++;
             const float rightX = (float) s.getRight() + 18.0f + off, leftX = (float) b.getX() - 18.0f - off;
@@ -708,20 +690,20 @@ void WorkshopPatchbayView::paint (juce::Graphics& g)
         if (isConnected (i, kMix))
         {
             const auto z = mixIn.translated (0.0f, 14.0f * ((float) i - 1.5f));
-            add (curve (jackPoint (i), z), z, laneColour[i], plan.audible[i], i, kMix, 0.6f);
+            add (wslook::cableCurve (jackPoint (i), z), z, laneColour[i], plan.audible[i], i, kMix, 0.6f);
         }
     }
     for (auto& c : cables)                       // the tags last, so no cable runs over them
     {
-        g.setColour (juce::Colour (0xff15171c));
-        g.fillRoundedRectangle (c.tag, 4.0f);
-        g.setColour (c.src < 0 ? laneColour[c.to] : laneColour[c.src]);
-        g.drawRoundedRectangle (c.tag, 4.0f, 1.0f);
-        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        g.setColour (paper);
+        g.fillRect (c.tag);
+        g.setColour (ink);
+        g.drawRect (c.tag, 1.2f);
+        g.setFont (labelFont (12.5f));
         g.drawText (modeTag (cableMode (c.src, c.to).load()), c.tag, juce::Justification::centred);
     }
-    cable (g, mixNode().getRelativePoint (1.0f, 0.5f), busNode().getRelativePoint (0.0f, 0.5f), accent, true);
-    cable (g, busNode().getRelativePoint (1.0f, 0.5f), outNode().getRelativePoint (0.0f, 0.5f), accent, true);
+    cable (g, mixNode().getRelativePoint (1.0f, 0.5f), busNode().getRelativePoint (0.0f, 0.5f), ivory, true);
+    cable (g, busNode().getRelativePoint (1.0f, 0.5f), outNode().getRelativePoint (0.0f, 0.5f), ivory, true);
 }
 
 void WorkshopPatchbayView::paintOverChildren (juce::Graphics& g)
@@ -729,10 +711,10 @@ void WorkshopPatchbayView::paintOverChildren (juce::Graphics& g)
     if (dragSrc == -2) return;
     if (dragTo >= 0)
     {
-        g.setColour (juce::Colours::white.withAlpha (0.8f));
+        g.setColour (hot);
         g.drawRoundedRectangle (dragTo == kMix ? mixNode() : boxes[(size_t) dragTo]->getBounds().toFloat(), 8.0f, 3.0f);
     }
-    cable (g, jackPoint (dragSrc), dragAt, dragSrc < 0 ? juce::Colours::lightgrey : laneColour[dragSrc], true);
+    cable (g, jackPoint (dragSrc), dragAt, dragSrc < 0 ? ivory : laneColour[dragSrc], true);
 }
 
 void WorkshopPatchbayView::showConfigMenu()
@@ -755,6 +737,7 @@ void WorkshopPatchbayView::showConfigMenu()
     m.addItem (1001, "Open the routings folder");
 
     juce::Component::SafePointer<WorkshopPatchbayView> safe (this);
+    m.setLookAndFeel (&*look);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&configBtn),
                      [safe, saved] (int r)
                      {

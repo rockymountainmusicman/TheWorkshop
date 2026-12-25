@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "WorkshopLook.h"
 
 // Drag-and-drop of a chain's slot (from the chain list): "wsslot:<chain>:<index>"
 namespace wsdrag
@@ -133,6 +134,7 @@ private:
     int hoverCable = -1;
 
     WorkshopProcessor& processor;
+    wslook::SharedLook look;
     std::array<std::unique_ptr<LaneBox>, wslane::kNumLanes> boxes;
     std::array<std::unique_ptr<Jack>, wslane::kNumLanes + 1> jacks;      // the input's, then the lanes'
     std::unique_ptr<Mixer> mixer;

@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "pack/PackFormat.h"
+#include "WorkshopLook.h"
 
 // "Export pack" dialog: tick the rigs to include, give the pack a name, an author and notes, then choose where to save it.
 // The Workshop writes "<name>.zip" and, on Windows, "<name> Setup.exe" (a self-extracting installer) next to it.
@@ -14,36 +15,35 @@ public:
     WsPackExportDialog (juce::Array<juce::File> rigFiles, juce::File rigRootFolder, ExportFn fn)
         : rigs (std::move (rigFiles)), rigRoot (std::move (rigRootFolder)), onExport (std::move (fn))
     {
+        setLookAndFeel (&*look);
         ticked.insertMultiple (0, false, rigs.size());
 
         auto setupLabel = [this] (juce::Label& l, const juce::String& t)
         {
             l.setText (t, juce::dontSendNotification);
-            l.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-            l.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
+            l.setFont (wslook::titleFont (15.0f));
             addAndMakeVisible (l);
         };
-        setupLabel (nameL, "PACK NAME");
-        setupLabel (authorL, "AUTHOR");
-        setupLabel (notesL, "NOTES (shown by the installer)");
-        setupLabel (rigsL, "RIGS TO INCLUDE");
+        setupLabel (nameL, "Pack name");
+        setupLabel (authorL, "Author");
+        setupLabel (notesL, "Notes (shown by the installer)");
+        setupLabel (rigsL, "Rigs to include");
 
         for (auto* t : { &name, &author, &notes })
         {
-            t->setFont (juce::FontOptions (15.0f));
-            t->setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff14161b));
+            t->setFont (wslook::labelFont (18.0f));
             addAndMakeVisible (*t);
         }
-        name.setTextToShowWhenEmpty ("e.g. Blues Room Rigs", juce::Colours::grey);
-        author.setTextToShowWhenEmpty ("Your name", juce::Colours::grey);
+        name.setTextToShowWhenEmpty ("e.g. Blues Room Rigs", wslook::colour::ink.withAlpha (0.55f));
+        author.setTextToShowWhenEmpty ("Your name", wslook::colour::ink.withAlpha (0.55f));
         author.setText (lastAuthorFile().loadFileAsString().trim(), false);
         notes.setMultiLine (true, true);
         notes.setReturnKeyStartsNewLine (true);
-        notes.setTextToShowWhenEmpty ("What the rigs are for, which guitar and pickups, which VST3 plugins they need...", juce::Colours::grey);
+        notes.setTextToShowWhenEmpty ("What the rigs are for, which guitar and pickups, which VST3 plugins they need...", wslook::colour::ink.withAlpha (0.55f));
 
         list.setModel (this);
         list.setRowHeight (26);
-        list.setColour (juce::ListBox::backgroundColourId, juce::Colour (0xff14161b));
+        list.setOutlineThickness (1);
         addAndMakeVisible (list);
 
         allBtn.onClick  = [this] { for (int i = 0; i < ticked.size(); ++i) ticked.set (i, true);  refresh(); };
@@ -51,15 +51,16 @@ public:
         exportBtn.onClick = [this] { chooseAndExport(); };
         cancelBtn.onClick = [this] { close(); };
         for (auto* b : { &allBtn, &noneBtn, &exportBtn, &cancelBtn }) addAndMakeVisible (*b);
-        exportBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xfff0a030).withAlpha (0.6f));
+        exportBtn.setColour (juce::TextButton::buttonColourId, wslook::colour::light);
 
-        info.setColour (juce::Label::textColourId, juce::Colour (0xffe8b84a));
-        info.setFont (juce::FontOptions (13.0f));
+        info.setFont (wslook::labelFont (16.0f));
         addAndMakeVisible (info);
 
         setSize (620, 680);
         refresh();
     }
+
+    ~WsPackExportDialog() override { setLookAndFeel (nullptr); }
 
     void resized() override
     {
@@ -85,7 +86,7 @@ public:
         list.setBounds (r);
     }
 
-    void paint (juce::Graphics& g) override { g.fillAll (juce::Colour (0xff1c1f26)); }
+    void paint (juce::Graphics& g) override { g.fillAll (wslook::colour::steel); }
 
 private:
     int getNumRows() override { return rigs.size(); }
@@ -95,19 +96,21 @@ private:
         if (! juce::isPositiveAndBelow (row, rigs.size())) return;
         const bool on = ticked[row];
         auto box = juce::Rectangle<float> (8.0f, (float) h * 0.5f - 8.0f, 16.0f, 16.0f);
-        g.setColour (on ? juce::Colour (0xfff0a030) : juce::Colour (0xff3a3d42));
+        g.setColour (on ? wslook::colour::light : wslook::colour::paper);
         g.fillRoundedRectangle (box, 3.0f);
+        g.setColour (wslook::colour::ink);
+        g.drawRoundedRectangle (box, 3.0f, 1.4f);
         if (on)
         {
             juce::Path tick;
             tick.startNewSubPath (box.getX() + 3.5f, box.getCentreY());
             tick.lineTo (box.getX() + 7.0f, box.getBottom() - 4.0f);
             tick.lineTo (box.getRight() - 3.0f, box.getY() + 4.0f);
-            g.setColour (juce::Colours::black);
+            g.setColour (wslook::colour::ink);
             g.strokePath (tick, juce::PathStrokeType (2.0f));
         }
-        g.setColour (on ? juce::Colours::white : juce::Colours::lightgrey);
-        g.setFont (juce::FontOptions (14.0f));
+        g.setColour (wslook::colour::ink);
+        g.setFont (wslook::labelFont (17.0f));
         g.drawText (displayName (rigs[row]), 34, 0, w - 40, h, juce::Justification::centredLeft);
     }
 
@@ -183,6 +186,7 @@ private:
         if (auto* dw = findParentComponentOfClass<juce::DialogWindow>()) dw->exitModalState (0);
     }
 
+    wslook::SharedLook look;
     juce::Array<juce::File> rigs;
     juce::File rigRoot;
     ExportFn onExport;
