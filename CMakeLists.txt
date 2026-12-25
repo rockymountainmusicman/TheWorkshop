@@ -216,3 +216,25 @@ if(WIN32)
         PUBLIC juce::juce_recommended_config_flags)
     add_test(NAME WorkshopPluginWindowTest COMMAND WorkshopPluginWindowTest)
 endif()
+
+# The host changes its buffer size: a hosted VST3 must be prepared for the new one (tests/BlockSizeTest.cpp). It compiles the
+# whole chain once more, so only the Linux build makes it by default; elsewhere: --target WorkshopBlockSizeTest
+juce_add_plugin(WorkshopTestPlugin FORMATS VST3 PRODUCT_NAME "WorkshopTestPlugin"
+    PLUGIN_MANUFACTURER_CODE Ufxa PLUGIN_CODE Wbsz COPY_PLUGIN_AFTER_BUILD FALSE)
+target_sources(WorkshopTestPlugin PRIVATE tests/BlockSizePlugin/BlockSizePlugin.cpp)
+target_compile_definitions(WorkshopTestPlugin PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(WorkshopTestPlugin PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+juce_add_console_app(WorkshopBlockSizeTest PRODUCT_NAME "WorkshopBlockSizeTest")
+target_sources(WorkshopBlockSizeTest PRIVATE tests/BlockSizeTest.cpp)
+workshop_add_chain(WorkshopBlockSizeTest)
+target_include_directories(WorkshopBlockSizeTest PRIVATE Source)
+target_compile_definitions(WorkshopBlockSizeTest PRIVATE
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1
+    WORKSHOP_TEST_PLUGIN="$<GENEX_EVAL:$<TARGET_PROPERTY:WorkshopTestPlugin_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>")
+target_link_libraries(WorkshopBlockSizeTest PRIVATE juce::juce_recommended_config_flags)
+add_dependencies(WorkshopBlockSizeTest WorkshopTestPlugin_VST3)
+if(UNIX AND NOT APPLE)
+    add_test(NAME WorkshopBlockSizeTest COMMAND WorkshopBlockSizeTest)
+else()
+    set_target_properties(WorkshopTestPlugin WorkshopTestPlugin_VST3 WorkshopBlockSizeTest PROPERTIES EXCLUDE_FROM_ALL TRUE)
+endif()
