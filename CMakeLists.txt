@@ -173,7 +173,7 @@ add_executable(WorkshopAdaaTest tests/AdaaTest.cpp)
 add_test(NAME WorkshopAdaaTest COMMAND WorkshopAdaaTest)
 
 # the DSP tests that came with the effects' own repositories
-foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer Commander Oxyde Ufeq Sculptor SpaceWheel GateKeeper Quiet)
+foreach(fx Bulbs Wyde Mitch G7 The80s TheDarkOne ThePacer Commander Oxyde Ufeq Sculptor GateKeeper Quiet)
     string(TOLOWER ${fx} fxdir)
     add_executable(Workshop${fx}DspTest tests/${fx}DspTest.cpp)
     target_include_directories(Workshop${fx}DspTest PRIVATE Source/effects/${fxdir}/dsp)

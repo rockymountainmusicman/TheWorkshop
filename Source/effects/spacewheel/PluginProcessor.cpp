@@ -31,7 +31,15 @@ namespace
         static const double bars[] = { 1.0, 2.0, 4.0, 8.0 };
         return bars[juce::jlimit (0, 3, index - 6)] * barQuarters;
     }
+    constexpr int fadeSamples = 1024;         // from one kind of reverb to another in a slot
     juce::StringArray stepLengthNames() { return { "1/4", "1/2", "1", "1 1/2", "2", "3", "4" }; }
+}
+
+juce::StringArray SpaceWheelProcessor::sourceNames()
+{
+    juce::StringArray n { "Real IR", "Light IR", "Coded copy" };
+    for (const auto& r : coded::rooms()) n.add (r.name);
+    return n;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout SpaceWheelProcessor::createLayout()
@@ -84,6 +92,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpaceWheelProcessor::createL
         l.add (std::make_unique<APC> (juce::ParameterID { stepId (i, "len"), 1 }, n + "Length", stepLengthNames(), 2));
         l.add (fl (stepId (i, "glide"), n + "Glide", { 0.f, 100.f, 1.f }, 30.f, 0, " %"));
     }
+
+    // what each slot plays. Sessions from before this existed have no value for it and get 0, the real IR.
+    // Not for automation: a change builds a new reverb.
+    for (int s = 0; s < numSlots; ++s)
+        l.add (std::make_unique<APC> (juce::ParameterID { slotId (s, "source"), 1 }, "Slot " + juce::String (s + 1) + " Source",
+                                      sourceNames(), 0, juce::AudioParameterChoiceAttributes().withAutomatable (false)));
     return l;
 }
 
@@ -99,7 +113,8 @@ SpaceWheelProcessor::SpaceWheelProcessor()
     for (int s = 0; s < numSlots; ++s)
     {
         pOn[(size_t) s] = raw (slotId (s, "on")); pLevel[(size_t) s] = raw (slotId (s, "level")); pPan[(size_t) s] = raw (slotId (s, "pan"));
-        for (auto* what : { "start", "length", "size" }) apvts.addParameterListener (slotId (s, what), this);
+        pSource[(size_t) s] = raw (slotId (s, "source"));
+        for (auto* what : { "start", "length", "size", "source" }) apvts.addParameterListener (slotId (s, what), this);
         slots[(size_t) s].conv = std::make_unique<juce::dsp::Convolution> (juce::dsp::Convolution::NonUniform { 512 }, convQueue);
     }
     for (int i = 0; i < maxSteps; ++i)
@@ -118,7 +133,7 @@ SpaceWheelProcessor::~SpaceWheelProcessor()
     rebuildTimer.stopTimer();
     cancelPendingUpdate();
     for (int s = 0; s < numSlots; ++s)
-        for (auto* what : { "start", "length", "size" }) apvts.removeParameterListener (slotId (s, what), this);
+        for (auto* what : { "start", "length", "size", "source" }) apvts.removeParameterListener (slotId (s, what), this);
 }
 
 bool SpaceWheelProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -162,6 +177,7 @@ void SpaceWheelProcessor::handleAsyncUpdate()
     if (pendingRebuild.exchange (false))
         for (int s = 0; s < numSlots; ++s) { slots[(size_t) s].dirty = false; rebuildSlot (s); }
 
+    const juce::ScopedValueSetter<bool> again (restoring, true);
     for (int s = 0; s < numSlots; ++s)
     {
         if (path[(size_t) s].isEmpty()) continue;
@@ -204,10 +220,16 @@ void SpaceWheelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         s.conv->reset();
         s.asleep = true;
         s.silentFor = 1 << 30;
+        // nothing is playing now, so the coded side starts afresh at this sample rate
+        const juce::SpinLock::ScopedLockType sl (s.swap);
+        s.now.reset(); s.fading.reset(); s.next.reset(); s.spent.reset();
+        s.fadeLeft = 0; s.waited = 0; s.builtFor = {};
     }
     dryBuf.setSize (2, chunkSize);
     wetBuf.setSize (2, chunkSize);
     work.setSize (2, chunkSize);
+    work2.setSize (2, chunkSize);
+    headBuf.setSize (2, chunkSize);
     mixSm.reset (sampleRate, 0.03); mixSm.setCurrentAndTargetValue (pMix->load() * 0.01f);
     outSm.reset (sampleRate, 0.03); outSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pOut->load()));
     lastL = {}; lastR = {};
@@ -298,6 +320,49 @@ void SpaceWheelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     for (int s = 0; s < numSlots; ++s) { vGL[(size_t) s] = lastL[(size_t) s]; vGR[(size_t) s] = lastR[(size_t) s]; }
 }
 
+// Audio thread: picks up a new kernel if there is one. Old ones go back to the message thread to be freed.
+// False only if the message thread is handing one over right now.
+bool SpaceWheelProcessor::takeNewKernel (Slot& s, bool audible)
+{
+    if (s.fadeLeft > 0 && audible) return true;
+    const juce::SpinLock::ScopedTryLockType sl (s.swap);
+    if (! sl.isLocked()) return false;
+    if (! audible) s.fadeLeft = 0;
+    if (s.fading != nullptr && s.spent == nullptr) s.spent = std::move (s.fading);
+    if (s.next == nullptr || s.fading != nullptr) return true;
+    if (s.next->space == nullptr && s.next->waitForIr > 0 && s.waited < (int) (2.0 * sr))
+    {
+        // the full convolver loads its IR in the background, and installs it when it is run
+        headBuf.clear();
+        juce::dsp::AudioBlock<float> quiet (headBuf.getArrayOfWritePointers(), (size_t) procChannels, (size_t) chunkSize);
+        s.conv->process (juce::dsp::ProcessContextReplacing<float> (quiet));
+        s.waited += chunkSize;
+        if (std::abs (s.conv->getCurrentIRSize() - s.next->waitForIr) > 1) return true;
+    }
+    s.waited = 0;
+    s.fading = std::move (s.now);
+    s.now = std::move (s.next);
+    if (s.now->space == nullptr) s.conv->reset();
+    if (audible) s.fadeLeft = fadeSamples;            // (no kernel in 'fading' means the full convolver was playing)
+    else if (s.spent == nullptr) s.spent = std::move (s.fading);
+    return true;
+}
+
+void SpaceWheelProcessor::runKernel (Slot& s, Kernel* k, juce::dsp::AudioBlock<float> blk)
+{
+    if (k == nullptr || k->space == nullptr) { s.conv->process (juce::dsp::ProcessContextReplacing<float> (blk)); return; }
+    const auto chans = blk.getNumChannels(), n = blk.getNumSamples();
+    juce::dsp::AudioBlock<float> h (headBuf.getArrayOfWritePointers(), chans, n);
+    if (k->head != nullptr)
+    {
+        h.copyFrom (blk);
+        k->head->process (juce::dsp::ProcessContextReplacing<float> (h));
+    }
+    float* io[2] = { blk.getChannelPointer (0), blk.getChannelPointer (chans > 1 ? 1 : 0) };
+    k->space->process (io, (int) n);
+    if (k->head != nullptr) blk.add (h);
+}
+
 void SpaceWheelProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, int n, double, double unitsEnd)
 {
     const int chans = juce::jmin (procChannels, buffer.getNumChannels());
@@ -329,7 +394,14 @@ void SpaceWheelProcessor::processChunk (juce::AudioBuffer<float>& buffer, int st
         // a slot that has been silent for longer than its tail costs nothing
         const int tail = sl.irSamples.load() + 2 * chunkSize;
         if (! audible && sl.silentFor > tail) { sl.asleep = true; continue; }
-        if (sl.asleep) { sl.conv->reset(); sl.asleep = false; }
+        if (sl.asleep)
+        {
+            if (! takeNewKernel (sl, false)) continue;           // being handed over this very moment: next time round
+            if (sl.now != nullptr) sl.now->reset();
+            if (sl.now == nullptr || sl.now->space == nullptr) sl.conv->reset();
+            sl.asleep = false;
+        }
+        else takeNewKernel (sl, true);
 
         for (int c = 0; c < chans; ++c) work.copyFrom (c, 0, dryBuf, c, 0, n);
         if (pre)
@@ -339,7 +411,21 @@ void SpaceWheelProcessor::processChunk (juce::AudioBuffer<float>& buffer, int st
         }
         float* ptrs[2] = { work.getWritePointer (0), work.getWritePointer (chans > 1 ? 1 : 0) };
         juce::dsp::AudioBlock<float> blk (ptrs, (size_t) chans, (size_t) n);
-        sl.conv->process (juce::dsp::ProcessContextReplacing<float> (blk));
+        if (sl.fadeLeft > 0)                                 // the slot has just changed from one kind of reverb to another
+        {
+            for (int c = 0; c < chans; ++c) work2.copyFrom (c, 0, work, c, 0, n);
+            float* old[2] = { work2.getWritePointer (0), work2.getWritePointer (chans > 1 ? 1 : 0) };
+            runKernel (sl, sl.fading.get(), juce::dsp::AudioBlock<float> (old, (size_t) chans, (size_t) n));
+            runKernel (sl, sl.now.get(), blk);
+            const float f0 = (float) sl.fadeLeft / (float) fadeSamples, f1 = (float) juce::jmax (0, sl.fadeLeft - n) / (float) fadeSamples;
+            for (int c = 0; c < chans; ++c)
+            {
+                work.applyGainRamp (c, 0, n, 1.f - f0, 1.f - f1);
+                work.addFromWithRamp (c, 0, work2.getReadPointer (c), n, f0, f1);
+            }
+            sl.fadeLeft = juce::jmax (0, sl.fadeLeft - n);
+        }
+        else runKernel (sl, sl.now.get(), blk);
         if (! pre)
         {
             work.applyGainRamp (0, 0, n, a0L, a1L);
@@ -400,10 +486,12 @@ void SpaceWheelProcessor::setIr (int slot, std::vector<std::vector<float>> data,
         s.status = st;
         s.fromState = false;
         s.listIndex = -1;
+        ++s.version;
         status = st.isNotEmpty() ? "Slot " + juce::String (slot + 1) + ": " + st : juce::String();
     }
     apvts.state.setProperty ("irPath" + juce::String (slot + 1), pathL, nullptr);
     apvts.state.setProperty ("irPathR" + juce::String (slot + 1), pathR, nullptr);
+    if (! restoring && getSource (slot) >= firstRoom) setSource (slot, realIr);      // a file was asked for: let it be heard
     rebuildSlot (slot);
 }
 
@@ -485,9 +573,11 @@ void SpaceWheelProcessor::clearIr (int slot)
     {
         const juce::ScopedLock sl (irLock);
         s.orig.clear(); s.path = {}; s.pathR = {}; s.name = {}; s.status = {}; s.fromState = false; s.listIndex = -1;
+        ++s.version;
     }
     apvts.state.setProperty ("irPath" + juce::String (slot + 1), juce::String(), nullptr);
     apvts.state.setProperty ("irPathR" + juce::String (slot + 1), juce::String(), nullptr);
+    setSource (slot, realIr);
     rebuildSlot (slot);
 }
 
@@ -568,15 +658,147 @@ bool SpaceWheelProcessor::stepSlot (int slot, int delta, juce::String& error)
     return true;
 }
 
+void SpaceWheelProcessor::setSource (int slot, int source)
+{
+    if (auto* p = apvts.getParameter (slotId (slot, "source")))
+        if (getSource (slot) != source) p->setValueNotifyingHost (p->convertTo0to1 ((float) source));
+}
+
+void SpaceWheelProcessor::publish (Slot& s, std::unique_ptr<Kernel> k)
+{
+    std::unique_ptr<Kernel> replaced, spent;              // freed here, after the lock
+    const juce::SpinLock::ScopedLockType sl (s.swap);
+    replaced = std::move (s.next); spent = std::move (s.spent);
+    s.next = std::move (k);
+}
+
+// Builds the coded side of a slot: a light IR, a coded copy or a built-in room. Called with irLock held.
+bool SpaceWheelProcessor::buildCoded (int slot, int source)
+{
+    auto& s = slots[(size_t) slot];
+    auto get = [this, slot] (const char* what) { return (double) apvts.getRawParameterValue (slotId (slot, what))->load(); };
+    const bool room = source >= firstRoom;
+    const double start = get ("start"), size = get ("size"), length = get ("length");
+    const juce::String key = juce::String (source) + "|" + juce::String (room ? 0 : s.version) + "|" + juce::String (start, 1) + "|" + juce::String (size, 1)
+                             + "|" + juce::String (length, 0) + "|" + juce::String (sr, 0) + "|" + juce::String (procChannels);
+    if (key == s.builtFor) return true;
+
+    // the IR to copy, at this sample rate
+    std::vector<std::vector<float>> ir;
+    wheel::Shape sh;
+    sh.startMs = start;
+    if (room)
+    {
+        const auto& r = coded::rooms()[(size_t) juce::jlimit (0, (int) coded::rooms().size() - 1, source - firstRoom)];
+        for (int c = 0; c < procChannels; ++c) ir.push_back (coded::roomIr (r, sr, c, size * 0.01));
+        ir = wheel::shapeIr (ir, sr, sh);
+    }
+    else
+    {
+        sh.sizePercent = size;
+        ir = wheel::shapeIr (s.orig, s.rate, sh);
+        if (ir.empty()) return false;
+        if (procChannels == 1 && ir.size() > 1)
+        {
+            for (size_t i = 0; i < ir[0].size(); ++i) ir[0][i] = 0.5f * (ir[0][i] + ir[1][i]);
+            ir.resize (1);
+        }
+        if (std::abs (s.rate - sr) > 0.01)
+        {
+            juce::AudioBuffer<float> in ((int) ir.size(), (int) ir[0].size());
+            for (int c = 0; c < in.getNumChannels(); ++c) in.copyFrom (c, 0, ir[(size_t) c].data(), in.getNumSamples());
+            juce::MemoryAudioSource mem (in, false);
+            juce::ResamplingAudioSource rs (&mem, false, in.getNumChannels());
+            const int len = juce::jmax (1, juce::roundToInt (in.getNumSamples() * sr / s.rate));
+            rs.setResamplingRatio (s.rate / sr);
+            rs.prepareToPlay (len, s.rate);
+            juce::AudioBuffer<float> out (in.getNumChannels(), len);
+            rs.getNextAudioBlock ({ &out, 0, len });
+            for (int c = 0; c < out.getNumChannels(); ++c) ir[(size_t) c].assign (out.getReadPointer (c), out.getReadPointer (c) + len);
+        }
+    }
+    // Length shortens the ring time instead of cutting the sound off
+    if (length < 19999.0)
+        for (auto& c : ir)
+        {
+            const double k = std::pow (10.0, -3.0 / (length * 0.001 * sr));
+            double g = 1.0;
+            for (auto& v : c) { v = (float) (v * g); g *= k; }
+        }
+
+    double onset = 1.0e9, energy = 0.0, peak = 0.0;
+    for (const auto& c : ir)
+    {
+        onset = juce::jmin (onset, (double) coded::onsetOf (c) / sr);
+        double e = 0; for (float v : c) { e += (double) v * v; peak = juce::jmax (peak, (double) std::abs (v)); }
+        energy = juce::jmax (energy, e);
+    }
+    // cabinets and other very short IRs have no tail to code
+    if (peak < 1.0e-9 || (double) ir[0].size() / sr - onset < 0.2) return false;
+    const float level = energy < 1.0e-8 ? 1.0f : (float) (0.125 / std::sqrt (energy));      // as loud as the full convolver makes it
+    for (auto& c : ir) for (auto& v : c) v *= level;
+
+    const double crossover = source == lightIr ? onset + 0.09 : 0.0;
+    constexpr double fade = 0.04;
+    std::array<coded::Design, 2> design;
+    std::array<coded::Report, 2> rep;
+    for (int c = 0; c < procChannels; ++c)
+    {
+        if (c > 0 && ir.size() < 2) { design[1] = design[0]; rep[1] = rep[0]; }               // a mono IR: the same space on both sides
+        else design[(size_t) c] = coded::fit (ir[(size_t) c], sr, crossover, c, &rep[(size_t) c]);
+    }
+    if (procChannels < 2) rep[1] = rep[0];
+
+    auto k = std::make_unique<Kernel>();
+    k->space = std::make_unique<coded::Space>();
+    k->space->setup (design.data(), procChannels);
+    if (source == lightIr)
+    {
+        juce::AudioBuffer<float> hb;
+        for (int c = 0; c < procChannels; ++c)
+        {
+            const auto h = coded::lightHead (ir[(size_t) juce::jmin (c, (int) ir.size() - 1)], design[(size_t) c], sr, crossover, fade);
+            if (c == 0) hb.setSize (procChannels, (int) h.size());
+            hb.copyFrom (c, 0, h.data(), (int) h.size());
+        }
+        // loaded before prepare, so it is ready when prepare returns
+        k->head = std::make_unique<juce::dsp::Convolution> (juce::dsp::Convolution::Latency { 0 }, convQueue);
+        k->head->loadImpulseResponse (std::move (hb), sr, procChannels > 1 ? juce::dsp::Convolution::Stereo::yes : juce::dsp::Convolution::Stereo::no,
+                                      juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+        k->head->prepare ({ sr, (juce::uint32) chunkSize, (juce::uint32) procChannels });
+    }
+    s.irSamples = (int) (sr * (onset + 0.2 + 1.2 * juce::jmax (rep[0].longest, rep[1].longest)));
+    const double shape = juce::jmax (rep[0].shapeError, rep[1].shapeError);
+    s.report = "rings " + juce::String (0.5 * (rep[0].t60 + rep[1].t60), 1) + " s";
+    if (! room)
+    {
+        s.report += ", within " + juce::String (juce::jmax (1, juce::roundToInt (50.0 * (rep[0].decayError + rep[1].decayError)))) + " % and "
+                  + juce::String (juce::jmax (0.1, 0.5 * (rep[0].toneError + rep[1].toneError)), 1) + " dB of the IR";
+        if (shape > 4.0) s.report += ". This IR does not fade evenly, so the real IR will be truer";
+    }
+    s.builtFor = key;
+    publish (s, std::move (k));
+    return true;
+}
+
 void SpaceWheelProcessor::rebuildSlot (int slot)
 {
     auto& s = slots[(size_t) slot];
+    s.dirty = false;
     {
         const juce::ScopedLock sl (irLock);
+        const int source = getSource (slot);
+        s.report = source != realIr && s.builtFor.isNotEmpty() ? s.report : juce::String();
+        if ((source >= firstRoom || (source != realIr && ! s.orig.empty() && ! s.orig[0].empty())) && buildCoded (slot, source))
+        {
+            s.loaded = true;
+        }
+        else
         if (s.orig.empty() || s.orig[0].empty())
         {
             s.loaded = false;
             s.irSamples = 0;
+            s.builtFor = {};
         }
         else
         {
@@ -601,6 +823,14 @@ void SpaceWheelProcessor::rebuildSlot (int slot)
                 s.conv->loadImpulseResponse (std::move (buf), s.rate,
                                              procChannels > 1 ? juce::dsp::Convolution::Stereo::yes : juce::dsp::Convolution::Stereo::no,
                                              juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::yes);
+                if (s.builtFor.isNotEmpty())                        // back from a coded space
+                {
+                    auto k = std::make_unique<Kernel>();
+                    k->waitForIr = juce::roundToInt (juce::jmax (1.0, len * sr / s.rate));
+                    publish (s, std::move (k));
+                    s.builtFor = {};
+                }
+                if (source != realIr) s.report = "too short to code, so it plays as the real IR";
                 s.loaded = true;
             }
         }
@@ -620,6 +850,7 @@ juce::String SpaceWheelProcessor::getSlotName (int slot) const
 {
     const juce::ScopedLock sl (irLock);
     const auto& s = slots[(size_t) slot];
+    if (getSource (slot) >= firstRoom) return sourceNames()[getSource (slot)];
     return s.orig.empty() ? juce::String() : s.name;
 }
 
@@ -627,13 +858,16 @@ juce::String SpaceWheelProcessor::getSlotInfo (int slot) const
 {
     const juce::ScopedLock sl (irLock);
     const auto& s = slots[(size_t) slot];
+    if (getSource (slot) >= firstRoom)
+        return sourceNames()[getSource (slot)] + " | coded reverb, " + s.report + (s.orig.empty() ? juce::String() : "\n" + s.name + " is still loaded: choose Real IR to hear it");
     if (s.orig.empty())
-        return s.status.isNotEmpty() ? s.status : juce::String ("Empty: click Load or drop a WAV / AIFF / FLAC file here");
+        return s.status.isNotEmpty() ? s.status : juce::String ("Empty: load or drop a WAV / AIFF / FLAC file here, or choose a coded room");
     juce::String t = s.name + " | " + (s.pathR.isNotEmpty() ? "L+R pair" : s.orig.size() > 1 ? "stereo" : "mono") + ", "
                    + juce::String ((double) s.orig[0].size() / s.rate, 2) + " s, " + juce::String (s.rate / 1000.0, 1) + " kHz";
     if (s.listIndex >= 0) t += " | " + juce::String (s.listIndex + 1) + " of " + juce::String (irList.size()) + " in the folder";
     if (s.fromState) t += " | stored in the session";
     if (s.status.isNotEmpty()) t += " | " + s.status;
+    if (s.report.isNotEmpty()) t += "\n" + sourceNames()[getSource (slot)] + ": " + s.report;
     if (s.path.isNotEmpty()) t += "\n" + s.path + (s.pathR.isNotEmpty() ? "\n" + s.pathR : juce::String());
     return t;
 }
@@ -787,6 +1021,7 @@ void SpaceWheelProcessor::setStateInformation (const void* data, int size)
             const auto path = apvts.state.getProperty ("irPath" + juce::String (i + 1)).toString();
             const auto pathR = apvts.state.getProperty ("irPathR" + juce::String (i + 1)).toString();
             pendingPath[(size_t) i] = {}; pendingPathR[(size_t) i] = {};
+            ++s.version;
             s.path = path; s.pathR = pathR; s.listIndex = -1;
             if (! st.data.empty())
             {

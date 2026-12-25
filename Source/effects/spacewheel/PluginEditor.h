@@ -4,29 +4,22 @@
 #include "Look.h"
 #include "UserPresets.h"
 
-namespace spacewheel
-{
-juce::Colour slotColour (int slot);
-}
-
-// The wheel: five spaces around a ring, lit by how much of each is heard; a dot for the left channel (and one for the right
-// when Spread is up) travels between them. Redrawn at most 20 times a second, and only when something moved.
+// The wheel in the panel: five figures that light up by how much of each space is heard; a dot for the left channel (and one
+// for the right when Spread is up) travels between them. Redrawn at most 20 times a second, and only when something moved.
 class RingView : public juce::Component, private juce::Timer
 {
 public:
     explicit RingView (SpaceWheelProcessor&);
     void paint (juce::Graphics&) override;
-    void resized() override { background = {}; }
+    std::function<void (const std::array<float, SpaceWheelProcessor::numSlots>&)> onGains;   // for the lamps on the slots
 
 private:
     void timerCallback() override;
     juce::Point<float> nodePos (int slot) const;
     SpaceWheelProcessor& proc;
     SpaceWheelProcessor::View view;
-    juce::StringArray names;
     std::array<bool, SpaceWheelProcessor::numSlots> active {};
     juce::String modeText;
-    juce::Image background;
     int tick = 0;
 };
 
@@ -63,6 +56,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh();
+    void setLamp (float gain);
 
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
@@ -81,6 +75,9 @@ private:
     juce::ToggleButton on;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAtt;
     juce::Label name;
+    juce::ComboBox source;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> sourceAtt;
+    float lamp = 0.0f;
     juce::TextButton loadBtn { "Load" }, pairBtn { "L+R" }, prevBtn { "<" }, nextBtn { ">" }, clearBtn { "Clear" };
     Knob level, pan, start, length, size;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -121,12 +118,13 @@ private:
     void updateEnablement();
     void layout();
 
-    PedalLookAndFeel look { juce::Colour (0xff4fc8e8) };   // must stay the first member
+    spacewheel::Look look;   // must stay the first member
 
     SpaceWheelProcessor& processor;
     juce::Component content;   // all controls live here and are scaled to the window size
-    static constexpr int baseW = 1080, baseH = 740;
-    juce::Rectangle<int> ringPanel, motionPanel, seqPanel, slotPanel;
+    static constexpr int baseW = 1080, baseH = 800;
+    juce::Rectangle<int> motionPanel, seqPanel;
+    juce::Image panel;
 
     RingView ring;
     SequenceGrid grid;

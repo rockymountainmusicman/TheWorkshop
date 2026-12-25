@@ -32,11 +32,11 @@ private:
     ImpyProcessor& proc;
     impylook::Engraved lnf;
     std::unique_ptr<ufx::PresetBar> presets;
-    juce::Slider boost { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox }, output { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
+    juce::Slider boost { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox }, input { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow }, output { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
     juce::TextButton wire { "Hardwired" }, match { "Match loudness" };
     juce::ComboBox pickup;
-    juce::Label outputL, pickupL;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> boostA, outputA;
+    juce::Label inputL, outputL, pickupL;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> boostA, inputA, outputA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> wireA, matchA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> pickupA;
     juce::String gainText, ohmText;

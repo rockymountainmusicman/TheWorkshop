@@ -37,7 +37,7 @@ private:
     striker::Params params() const;
     striker::Engine engine;
     juce::AudioBuffer<float> dry;
-    juce::SmoothedValue<float> wet, out;
-    std::atomic<float>*pBoost, *pWire, *pPickup, *pMatch, *pOut, *pBypass;
+    juce::SmoothedValue<float> wet, drive, out;
+    std::atomic<float>*pBoost, *pWire, *pPickup, *pMatch, *pIn, *pOut, *pBypass;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ImpyProcessor)
 };

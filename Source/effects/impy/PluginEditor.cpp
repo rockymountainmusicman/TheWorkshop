@@ -78,6 +78,8 @@ ImpyEditor::ImpyEditor (ImpyProcessor& p) : AudioProcessorEditor (p), tower (p),
     auto& v = proc.apvts;
     boost.setTitle ("Boost"); boost.setTooltip ("How hard you swing. This is the original's one knob: from no boost to about 37 dB"); addAndMakeVisible (boost);
     boostA = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (v, "boost", boost); boost.setDoubleClickReturnValue (true, 60.0);
+    input.setTitle ("Input"); input.setTooltip ("How much of the guitar goes into the transistor. Turn it down for a cleaner, quieter boost, or up to push it harder"); addAndMakeVisible (input);
+    inputA = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (v, "input", input); input.setDoubleClickReturnValue (true, 0.0);
     output.setTitle ("Output"); output.setTooltip ("Output level"); addAndMakeVisible (output);
     outputA = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (v, "output", output); output.setDoubleClickReturnValue (true, -13.0);
     wire.setClickingTogglesState (true); wire.setTooltip ("Take the knob out and wire the transistor straight to ground: full gain, all the time"); addAndMakeVisible (wire);
@@ -86,7 +88,7 @@ ImpyEditor::ImpyEditor (ImpyProcessor& p) : AudioProcessorEditor (p), tower (p),
     matchA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (v, "match", match);
     pickup.addItemList ({ "Off", "Single coil", "Humbucker" }, 1); pickup.setTooltip ("For a guitar recorded straight into an interface: what this pedal's input does to your pickups. More boost loads them down and takes off some top"); addAndMakeVisible (pickup);
     pickupA = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (v, "pickup", pickup);
-    for (auto [l, t] : { std::pair<juce::Label*, const char*> { &outputL, "Output" }, { &pickupL, "Pickup loading" } }) { l->setText (t, juce::dontSendNotification); l->setJustificationType (juce::Justification::centred); addAndMakeVisible (*l); }
+    for (auto [l, t] : { std::pair<juce::Label*, const char*> { &inputL, "Input" }, { &outputL, "Output" }, { &pickupL, "Pickup loading" } }) { l->setText (t, juce::dontSendNotification); l->setJustificationType (juce::Justification::centred); addAndMakeVisible (*l); }
     timerCallback(); startTimerHz (15);
     const int open = juce::jlimit (baseW * 7 / 10, baseW * 2, (int) v.state.getProperty ("width", baseW));
     setResizable (true, true); getConstrainer()->setFixedAspectRatio ((double) baseW / baseH); setResizeLimits (baseW * 7 / 10, baseH * 7 / 10, baseW * 2, baseH * 2);
@@ -111,8 +113,9 @@ void ImpyEditor::resized()
     presets->setBounds (px (400), px (17), px (404), px (30));
     boost.setBounds (px (445), px (84), px (230), px (230));
     wire.setBounds (px (475), px (386), px (170), px (38));
-    pickupL.setBounds (px (322), px (478), px (150), px (20)); pickup.setBounds (px (322), px (512), px (150), px (32));
-    match.setBounds (px (486), px (512), px (148), px (32));
+    pickupL.setBounds (px (475), px (462), px (170), px (20)); pickup.setBounds (px (475), px (488), px (170), px (32));
+    match.setBounds (px (475), px (538), px (170), px (32));
+    inputL.setBounds (px (324), px (462), px (140), px (20)); input.setTextBoxStyle (juce::Slider::TextBoxBelow, false, px (90), px (20)); input.setBounds (px (324), px (482), px (140), px (102));
     outputL.setBounds (px (656), px (462), px (140), px (20)); output.setTextBoxStyle (juce::Slider::TextBoxBelow, false, px (90), px (20)); output.setBounds (px (656), px (482), px (140), px (102));
 }
 

@@ -1,63 +1,105 @@
 #pragma once
+// SpaceWheel's face: the engraved panel of the Umberfield brand set. Black ink on zinc, and one yellow lamp.
+#include "PrintLook.h"
+#include "SpaceWheelArt.h"
 
-#include <juce_gui_basics/juce_gui_basics.h>
+namespace spacewheel
+{
+const juce::Colour ink { 0xff21242a }, ivory { 0xffe2e4db }, zinc { 0xffbbc0bf }, yellow { 0xfff5c152 }, oxide { 0xffa8402c };
 
-// Shared look for the pedal plugins: dark panels, a glowing accent arc and a pointer knob.
-class PedalLookAndFeel : public juce::LookAndFeel_V4
+// a slot's figure on its round plate, lit by how much of it is heard
+inline void drawFigure (juce::Graphics& g, int slot, juce::Point<float> c, float r, float lit)
+{
+    static const auto image = juce::ImageCache::getFromMemory (SpaceWheelArt::nodes_png, SpaceWheelArt::nodes_pngSize);
+    const int size = image.getWidth() / 5;
+    const auto to = juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (c).toNearestInt();
+    juce::Graphics::ScopedSaveState s (g);
+    if (lit < 1.0f)
+    {
+        g.setOpacity (1.0f);
+        g.drawImage (image, to.getX(), to.getY(), to.getWidth(), to.getHeight(), slot * size, size, size, size);
+    }
+    if (lit > 0.004f)
+    {
+        g.setOpacity (juce::jmin (1.0f, lit));
+        g.drawImage (image, to.getX(), to.getY(), to.getWidth(), to.getHeight(), slot * size, 0, size, size);
+    }
+}
+
+class Look : public spaceprint::Look
 {
 public:
-    explicit PedalLookAndFeel (juce::Colour accentColour) : accent (accentColour)
+    Look() : spaceprint::Look ({ ink, ivory, ink, yellow },
+                               juce::Typeface::createSystemTypefaceFor (SpaceWheelArt::OldStandardBold_ttf, SpaceWheelArt::OldStandardBold_ttfSize),
+                               juce::Typeface::createSystemTypefaceFor (SpaceWheelArt::BarlowCondensedSemiBold_ttf, SpaceWheelArt::BarlowCondensedSemiBold_ttfSize))
     {
-        setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff22232a));
-        setColour (juce::ComboBox::outlineColourId, accent.withAlpha (0.5f));
-        setColour (juce::ComboBox::textColourId, juce::Colours::white);
-        setColour (juce::ComboBox::arrowColourId, accent);
-        setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff1b1c22));
-        setColour (juce::PopupMenu::highlightedBackgroundColourId, accent.withAlpha (0.35f));
-        setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
-        setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0x33ffffff));
-        setColour (juce::Slider::thumbColourId, accent);
-        setColour (juce::Slider::trackColourId, accent);
-        setColour (juce::Slider::backgroundColourId, juce::Colour (0xff2b2b2f));
-        setColour (juce::ToggleButton::tickColourId, accent);
-        setColour (juce::ToggleButton::textColourId, juce::Colours::white);
+        markOn = ink;
+        markOff = ink.withAlpha (0.35f);
+        setColour (juce::Slider::textBoxTextColourId, ink);
     }
 
-    void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
-                           float sliderPos, float startAngle, float endAngle, juce::Slider&) override
+    juce::Font getTextButtonFont (juce::TextButton&, int) override { return labelFont (15.0f); }
+
+    // plain cut paper with an ink edge
+    void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down) override
     {
-        const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (6.0f);
-        const float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) / 2.0f;
-        const auto centre = bounds.getCentre();
-        const float angle = startAngle + sliderPos * (endAngle - startAngle);
-
-        // knob body
-        const float body = radius * 0.78f;
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff45454b), centre.x, centre.y - body,
-                                                 juce::Colour (0xff17171a), centre.x, centre.y + body, false));
-        g.fillEllipse (centre.x - body, centre.y - body, body * 2.0f, body * 2.0f);
-        g.setColour (juce::Colour (0x40000000));
-        g.drawEllipse (centre.x - body, centre.y - body, body * 2.0f, body * 2.0f, 1.5f);
-
-        // value arc
-        juce::Path track;
-        track.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAngle, endAngle, true);
-        g.setColour (juce::Colour (0xff2b2b2f));
-        g.strokePath (track, juce::PathStrokeType (3.5f));
-
-        juce::Path value;
-        value.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAngle, angle, true);
-        g.setColour (accent);
-        g.strokePath (value, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved,
-                                                    juce::PathStrokeType::rounded));
-
-        // pointer
-        juce::Path pointer;
-        pointer.addRoundedRectangle (-1.8f, -body * 0.92f, 3.6f, body * 0.5f, 1.5f);
-        g.setColour (juce::Colours::white);
-        g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (centre.x, centre.y));
+        const auto r = b.getLocalBounds().toFloat().reduced (1.0f);
+        const float a = b.isEnabled() ? 1.0f : 0.4f;
+        g.setColour ((down ? yellow : over ? ivory.brighter (0.4f) : ivory).withMultipliedAlpha (a));
+        g.fillRect (r);
+        g.setColour (ink.withAlpha (a));
+        g.drawRect (r, over && b.isEnabled() ? 2.0f : 1.4f);
     }
 
-private:
-    juce::Colour accent;
+    void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
+    {
+        const auto r = juce::Rectangle<int> (w, h).toFloat().reduced (1.0f);
+        const float a = box.isEnabled() ? 1.0f : 0.4f;
+        g.setColour (ivory.withMultipliedAlpha (a));
+        g.fillRect (r);
+        g.setColour (ink.withAlpha (a));
+        g.drawRect (r, box.hasKeyboardFocus (true) ? 2.2f : 1.4f);
+        juce::Path p;
+        const float x = r.getRight() - 12.0f, y = r.getCentreY();
+        p.addTriangle (x - 5.0f, y - 3.0f, x + 5.0f, y - 3.0f, x, y + 4.0f);
+        g.fillPath (p);
+    }
+
+    // a turned metal knob with a milled edge, like the ones in the drawing
+    void drawKnob (juce::Graphics& g, spaceprint::P c, float r, float angle) override
+    {
+        juce::Path edge;
+        const int teeth = 28;
+        for (int i = 0; i < teeth * 2; ++i)
+        {
+            const auto p = spaceprint::turned (c, angle + juce::MathConstants<float>::pi * (float) i / (float) teeth, i % 2 == 0 ? r : r * 0.91f);
+            if (i == 0) edge.startNewSubPath (p); else edge.lineTo (p);
+        }
+        edge.closeSubPath();
+        g.setColour (ink);
+        g.fillPath (edge, juce::AffineTransform::translation (r * 0.05f, r * 0.09f));
+        g.fillPath (edge);
+
+        const float cap = r * 0.76f;
+        juce::Path dome;
+        dome.addEllipse (c.x - cap, c.y - cap, cap * 2.0f, cap * 2.0f);
+        g.setColour (ivory); g.fillPath (dome);
+        g.setColour (ink);
+        {
+            juce::Graphics::ScopedSaveState s (g);
+            g.reduceClipRegion (dome);
+            for (float q = cap * 0.22f; q < cap * 0.98f; q += juce::jmax (2.0f, cap * 0.13f))      // rings, heavier away from the light
+            {
+                juce::Path a, b;
+                a.addCentredArc (c.x, c.y, q, q, 0.0f, 0.9f, 3.9f, true);
+                b.addCentredArc (c.x, c.y, q, q, 0.0f, 4.6f, 6.3f, true);
+                g.strokePath (a, juce::PathStrokeType (juce::jmax (1.0f, cap * 0.075f)));
+                g.strokePath (b, juce::PathStrokeType (juce::jmax (0.5f, cap * 0.025f)));
+            }
+        }
+        const juce::Line<float> hand (spaceprint::turned (c, angle, r * 0.12f), spaceprint::turned (c, angle, r * 0.93f));
+        g.setColour (ivory); g.drawLine (hand, juce::jmax (5.0f, r * 0.26f));
+        g.setColour (ink);   g.drawLine (hand, juce::jmax (2.6f, r * 0.13f));
+    }
 };
+}

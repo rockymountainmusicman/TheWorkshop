@@ -4,3 +4,4 @@ name: SpaceWheel
 category: Delay and reverb
 order: 230
 blurb: Five IRs on a wheel: rotate, ping-pong, random, sequence or morph between spaces, tempo synced
+data: SpaceWheelArt

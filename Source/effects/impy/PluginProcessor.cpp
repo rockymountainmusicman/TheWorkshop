@@ -16,6 +16,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ImpyProcessor::createLayout(
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "match", 1 }, "Match Loudness", StringArray { "Off", "On" }, 0));
     // -13 dB: the jump from bypass at the starting knob is about 10 dB, and even a stage run out of voltage stays near full scale
     add ("output", "Output", { -36.0f, 12.0f }, -13.0f, [] (float v, int) { return String (v, 1) + " dB"; });
+    // ahead of the circuit: turned down, the transistor clips less and comes out quieter. Songs from before 0.1.3 open with it at 0
+    add ("input", "Input", { -24.0f, 12.0f }, 0.0f, [] (float v, int) { return String (v, 1) + " dB"; });
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "bypass", 1 }, "Bypass", false));
     return l;
 }
@@ -26,7 +28,7 @@ ImpyProcessor::ImpyProcessor()
       apvts (*this, nullptr, "IMPY", createLayout())
 {
     auto p = [this] (const char* id) { return apvts.getRawParameterValue (id); };
-    pBoost = p ("boost"); pWire = p ("wire"); pPickup = p ("pickup"); pMatch = p ("match"); pOut = p ("output"); pBypass = p ("bypass");
+    pBoost = p ("boost"); pWire = p ("wire"); pPickup = p ("pickup"); pMatch = p ("match"); pIn = p ("input"); pOut = p ("output"); pBypass = p ("bypass");
 }
 
 bool ImpyProcessor::isBusesLayoutSupported (const BusesLayout& b) const
@@ -47,6 +49,7 @@ void ImpyProcessor::prepareToPlay (double rate, int block)
 {
     engine.prepare (rate, params()); dry.setSize (2, juce::jmax (1, block));
     wet.reset (rate, 0.01); wet.setCurrentAndTargetValue (pBypass->load() > 0.5f ? 0.0f : 1.0f);
+    drive.reset (rate, 0.02); drive.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pIn->load()));
     out.reset (rate, 0.02); out.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pOut->load()));
 }
 
@@ -55,13 +58,14 @@ void ImpyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     juce::ScopedNoDenormals noDenormals;
     const int total = buffer.getNumSamples(), ins = getMainBusNumInputChannels(), chans = juce::jmin (2, ins, buffer.getNumChannels());
     if (total == 0 || chans == 0) return;
-    wet.setTargetValue (pBypass->load() > 0.5f ? 0.0f : 1.0f); out.setTargetValue (juce::Decibels::decibelsToGain (pOut->load()));
+    wet.setTargetValue (pBypass->load() > 0.5f ? 0.0f : 1.0f); drive.setTargetValue (juce::Decibels::decibelsToGain (pIn->load())); out.setTargetValue (juce::Decibels::decibelsToGain (pOut->load()));
     const auto p = params(); float top = 0.0f;
     for (int at = 0; at < total; at += dry.getNumSamples())            // a host may send more than it promised
     {
         const int n = juce::jmin (dry.getNumSamples(), total - at);
         float* x[2] = { buffer.getWritePointer (0, at), buffer.getWritePointer (chans > 1 ? 1 : 0, at) };
         for (int c = 0; c < chans; ++c) dry.copyFrom (c, 0, x[c], n);
+        for (int i = 0; i < n; ++i) { const float g = drive.getNextValue(); for (int c = 0; c < chans; ++c) x[c][i] *= g; }
         engine.process (x, chans, n, p); top = juce::jmax (top, (float) engine.lastSwing());
         for (int i = 0; i < n; ++i)
         {

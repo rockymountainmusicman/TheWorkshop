@@ -12,7 +12,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | NAM Input | Loads a Neural Amp Modeler capture (.nam) with input gain and output level |
 | The U-Tuner | Chromatic tuner with a micro-tune reference, A = 430 to 444 Hz |
 | The Unicycle | Dual-channel op-amp overdrive |
-| Impy | One-knob MOSFET booster, up to about 37 dB, with a hardwired mode, pickup loading and loudness match |
+| Impy | One-knob MOSFET booster, up to about 37 dB, with an input knob, a hardwired mode, pickup loading and loudness match |
 | Octave Fuzz | Octave-up fuzz with a full-wave rectifier |
 | The Unicorn | Clean-blend transparent overdrive with a choice of clipping diodes (germanium, silicon and others), one for each half of the wave |
 | The Black and Blue | Both versions of a classic studio FET limiter, The Black and The Blue, plus the optical circuit it had when it was called uF76; rigs made with uF76 open on that one and sound as before |
@@ -32,7 +32,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | TheCommander | FET compander: a fast FET-style compressor (attack 20 us to 0.8 ms, ratios 2:1 to 20:1 and ALL) and a downward expander, as Compress, Expand or Compand; colour, sidechain HPF, mix, stereo link |
 | Oxyde | Vintage tape machine: five machine styles (Swiss Studio, Swiss Compact, Japanese Deck, Japanese Hi-Fi, American Broadcast) at 3.75, 7.5, 15 or 30 ips; drive, bias, head bump, wow, flutter, hiss, auto gain, mix |
 | The Scalpel | 32-band fine-tune parametric EQ: Bell, Analog Bell, shelves, high / low pass (6 to 48 dB/oct), notch, band pass, tilt; each band Stereo, Mid, Side, Left or Right; drag the points on the curve |
-| SpaceWheel | Five IRs on a wheel: rotate, ping-pong, random, a 16-step sequence or a manual morph between the spaces, tempo synced or free, with Spread so each ear hears a different space |
+| SpaceWheel | Five spaces on a wheel, each a real IR, a lighter version of it or a coded room: rotate, ping-pong, random, a 16-step sequence or a manual morph between the spaces, tempo synced or free, with Spread so each ear hears a different space |
 | GateKeeper | Gate, expander and ducker: Classic / Smooth / Expander / Ducker, hysteresis, hold, lookahead, sidechain HPF / LPF with listen, stereo link, mix and a live level display with a draggable threshold |
 | Quiet On The Set | Spectral noise suppression: learn a noise print or let it adapt; reduction, sensitivity, release, smoothing, low / high band, listen to noise, live spectrum |
 | TheDynamo | 23 dynamics in one: tube vari-mu, optical, FET, diode-bridge and VCA compressors, broadcast limiters, a three-band optical, a gate and a transient shaper, with makeup and mix |

@@ -50,3 +50,17 @@ TheBricklayer|The Bricklayer|The Bricklayer|{6E010A51-6F60-4E0B-B356-4B0A07576C3
 TheDirectLine|The Direct Line|The Direct Line|{3F433CF3-D76C-4D4E-BFA4-FEDD08592F92}|||
 TheContraption|The Contraption|The Contraption|{55662621-CFB6-4059-A4C8-3F8B11C21FDE}||d:Umberfield Audio/The Contraption|
 TheUmbrella|TheUmbrella|TheUmbrella|{5F640FAD-BB80-4E70-95F3-0AB63CB58CCE}|a:uFx Audio/TheUmbrella|d:TheUmbrella|
+BurntUmber|Burnt Umber|Burnt Umber|{D30981F6-EC21-427C-94B0-36756204B1DA}|||
+ClassicDartford|Classic Dartford|Classic Dartford|{1FD58FDC-2B0B-4A7D-B9A8-08FC4C2DBB54}|||
+ClassicFullerton|Classic Fullerton|Classic Fullerton|{6FAC08DF-8AFF-4DF6-B19F-683EB050A43A}|||
+ClassicInglewood|Classic Inglewood|Classic Inglewood|{0C211A02-3288-48DC-83CD-14BA41E362D6}|||
+ClassicPetaluma|Classic Petaluma|Classic Petaluma|{8D6AD07B-C03E-44C0-96C6-0864D4FF1725}|||
+GoldenBeast|Golden Beast|Golden Beast|{EB7B0803-7F37-46C9-BB6B-DF278B8217E0}|||
+Peggy|Peggy|Peggy|{FE729CB7-7D84-4A98-813C-43FBE32EB2C2}|||
+TheBulbsTwo|The Bulbs Two|The Bulbs Two|{25A581FE-73B9-49D1-88BC-0274AF0DFDD1}|||
+TheBumblebee|The Bumblebee|The Bumblebee|{C6351EFB-324F-4907-B694-E79FD9F34AF2}|||
+TheUlysses|The Ulysses|The Ulysses|{9070E738-525E-4CDC-AD13-F926A65CB3DD}|||
+TheUsher|The Usher|The Usher|{585EE291-630A-4B61-AFD1-E9B45058C6D3}|||
+GrandMarquee|The Grand Marquee|The Grand Marquee|{B33F5000-CD2D-40A4-89F9-DC59CDBB998B}|||
+PopcornMachine|The Popcorn Machine|The Popcorn Machine|{D560E218-216E-425A-8B26-A38463B77A86}|||
+TheSynthorium|The Synthorium|The Synthorium|{F8D43275-1A9F-49C1-978B-4CC99DBD0E1B}|||

@@ -5,10 +5,12 @@
 #include <juce_dsp/juce_dsp.h>
 #include "dsp/WheelDsp.h"
 #include "dsp/IrLibrary.h"
+#include "dsp/CodedSpace.h"
 
-// SpaceWheel: five impulse-response slots and a motion program (rotate, ping-pong, random, a step sequence or a manual
+// SpaceWheel: five slots, each an impulse response or a coded reverb, and a motion program (rotate, ping-pong, random, a step sequence or a manual
 // morph) that moves the sound from one space to the next, in time with the host or free running. Spread lets the left
-// and right channels sit at different points of the wheel.
+// and right channels sit at different points of the wheel. A slot plays its IR in full, or as a light IR (the real first
+// part and a coded tail), or as a coded copy, or it is one of the built-in coded rooms and needs no file at all.
 class SpaceWheelProcessor : public juce::AudioProcessor,
                             public juce::ChangeBroadcaster,
                             private juce::AsyncUpdater,
@@ -63,6 +65,12 @@ public:
     juce::File getIrFolder() const { return irFolder; }
     juce::File getLastIrFolder() const;
 
+    // what a slot plays: the choices of its Source
+    enum Source { realIr = 0, lightIr, codedCopy, firstRoom };
+    static juce::StringArray sourceNames();
+    int getSource (int slot) const { return (int) pSource[(size_t) slot]->load(); }
+    void setSource (int slot, int source);
+
     bool hasIr (int slot) const { return slots[(size_t) slot].loaded.load(); }
     juce::String getSlotName (int slot) const;
     juce::String getSlotInfo (int slot) const;            // tooltip / status line for a slot
@@ -87,6 +95,15 @@ private:
         void timerCallback() override { stopTimer(); if (fn) fn(); }
     };
 
+    // the coded side of a slot, built on the message thread and handed over whole. No 'space' = the full convolver plays.
+    struct Kernel
+    {
+        std::unique_ptr<coded::Space> space;
+        std::unique_ptr<juce::dsp::Convolution> head;    // the short IR of a light space
+        int waitForIr = 0;                               // going back to the full IR: its length once the convolver has it
+        void reset() { if (space != nullptr) space->reset(); if (head != nullptr) head->reset(); }
+    };
+
     struct Slot
     {
         std::unique_ptr<juce::dsp::Convolution> conv;
@@ -98,7 +115,16 @@ private:
         std::atomic<bool> loaded { false };
         std::atomic<int> irSamples { 0 };                // shaped length at the IR's rate
         std::atomic<bool> dirty { false };
+        // coded spaces (message thread)
+        int version = 0;                                 // counts the IRs loaded here
+        juce::String builtFor;                           // what the newest kernel was made from
+        juce::String report;                             // how close the code came
+        // handed over under 'swap': the audio thread only ever tries the lock
+        juce::SpinLock swap;
+        std::unique_ptr<Kernel> next, spent;
         // audio thread
+        std::unique_ptr<Kernel> now, fading;
+        int fadeLeft = 0, waited = 0;
         int silentFor = 1 << 30;
         bool asleep = true;
         float lastLevel = 1.0f, lastPanL = 1.0f, lastPanR = 1.0f;
@@ -107,6 +133,10 @@ private:
     void parameterChanged (const juce::String&, float) override;
     void handleAsyncUpdate() override;
     void rebuildSlot (int slot);
+    bool buildCoded (int slot, int source);              // false: this IR is too short, play it as it is
+    void publish (Slot&, std::unique_ptr<Kernel>);
+    bool takeNewKernel (Slot&, bool audible);
+    void runKernel (Slot&, Kernel*, juce::dsp::AudioBlock<float>);
     static bool readIrFile (const juce::File&, std::vector<std::vector<float>>& out, double& rate, bool& truncated, juce::String& error);
     void setIr (int slot, std::vector<std::vector<float>> data, double rate, const juce::String& name, const juce::String& pathL,
                 const juce::String& pathR, const juce::String& status);
@@ -119,7 +149,7 @@ private:
     std::atomic<float>* pMix {}; std::atomic<float>* pOut {}; std::atomic<float>* pMode {}; std::atomic<float>* pCurve {};
     std::atomic<float>* pTails {}; std::atomic<float>* pSync {}; std::atomic<float>* pRate {}; std::atomic<float>* pDiv {};
     std::atomic<float>* pGlide {}; std::atomic<float>* pSpread {}; std::atomic<float>* pMorph {}; std::atomic<float>* pSteps {};
-    std::array<std::atomic<float>*, numSlots> pOn {}, pLevel {}, pPan {};
+    std::array<std::atomic<float>*, numSlots> pOn {}, pLevel {}, pPan {}, pSource {};
     std::array<std::atomic<float>*, maxSteps> pQSlot {}, pQLen {}, pQGlide {};
 
     juce::dsp::ConvolutionMessageQueue convQueue;     // shared loader thread for the five convolvers (declared first)
@@ -130,7 +160,7 @@ private:
 
     double sr = 44100.0;
     int maxBlock = 512, procChannels = 2;
-    juce::AudioBuffer<float> dryBuf, wetBuf, work;
+    juce::AudioBuffer<float> dryBuf, wetBuf, work, work2, headBuf;
     juce::SmoothedValue<float> mixSm, outSm;
     double units = 0.0;                               // motion position, in steps of the Rate
     bool wasPlaying = false;
@@ -146,6 +176,7 @@ private:
     juce::File irFolder;
     std::atomic<double> tailSeconds { 0.0 };
 
+    bool restoring = false;                           // files are being loaded again for a session, not by the user
     juce::CriticalSection pendingLock;
     std::array<juce::String, numSlots> pendingPath, pendingPathR;
     juce::String pendingFolder;

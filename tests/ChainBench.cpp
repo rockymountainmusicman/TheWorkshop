@@ -10,9 +10,12 @@
 //   WorkshopChainBench --patchbay DIR  checks the routing the patchbay makes, and draws it into DIR (needs a screen)
 //   WorkshopChainBench --renamed VST3  a session that knows this VST3 by an old name still loads it (not The Workshop itself)
 //   WorkshopChainBench --mute [DIR]    checks the Mute button: silent, no click, and back bit for bit; a picture into DIR (needs a screen)
+//   WorkshopChainBench --irs DIR       a session with five IRs in SpaceWheel: makes DIR/session.bin if it is not there, then opens it and
+//                                      writes how it sounds as DIR/opened.f32. Make the session with an old build, open it with a new one
 //   WorkshopChainBench --render DIR    writes the output of a set of rigs as raw floats; compare two builds with cmp
 #include "PluginProcessor.h"
 #include "PatchbayView.h"
+#include "effects/spacewheel/PluginProcessor.h"
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -388,6 +391,67 @@ int main (int argc, char** argv)
             for (int c = 0; c < 2; ++c) o.write (out.getReadPointer (c), sizeof (float) * (size_t) out.getNumSamples());
         }
         return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[1]) == "--irs")        // --irs DIR: an old session that holds its own IRs
+    {
+        const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
+        dir.createDirectory();
+        const auto session = dir.getChildFile ("session.bin");
+        auto wheelOf = [] (WorkshopProcessor& w) { auto* s = w.getSlot (0, 0); return s == nullptr ? nullptr : dynamic_cast<SpaceWheelProcessor*> (s->proc.get()); };
+        auto play = [&] (WorkshopProcessor& w)
+        {
+            juce::MidiBuffer midi;
+            auto out = audio;
+            for (int at = 0; at < out.getNumSamples(); at += block)
+            {
+                float* p[2] = { out.getWritePointer (0, at), out.getWritePointer (1, at) };
+                juce::AudioBuffer<float> b (p, 2, juce::jmin (block, out.getNumSamples() - at));
+                w.processBlock (b, midi);
+            }
+            return out;
+        };
+        if (! session.existsAsFile())
+        {
+            WorkshopProcessor w;
+            w.setPlayConfigDetails (2, 2, kRate, block);
+            add (w, 0, "spacewheel");
+            w.prepareToPlay (kRate, block);
+            for (int slot = 0; slot < SpaceWheelProcessor::numSlots; ++slot)          // five short rooms, each with a sound of its own
+            {
+                const int n = (int) (48000 * (0.2 + 0.15 * slot));
+                juce::AudioBuffer<float> ir (2, n);
+                std::mt19937 g ((unsigned) slot + 1); std::uniform_real_distribution<float> d (-1, 1);
+                for (int c = 0; c < 2; ++c) { float lp = 0; for (int i = 0; i < n; ++i) { lp += (0.15f + 0.17f * (float) slot) * (d (g) - lp); ir.setSample (c, i, lp * std::exp (-6.0f * (float) i / (float) n)); } }
+                const auto f = dir.getChildFile ("Room " + juce::String (slot + 1) + ".wav"); f.deleteFile();
+                {
+                    std::unique_ptr<juce::AudioFormatWriter> wr (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (f), 48000, 2, 24, {}, 0));
+                    wr->writeFromAudioSampleBuffer (ir, 0, n);
+                }
+                juce::String error;
+                if (! wheelOf (w)->loadIrFile (slot, f, error)) { std::printf ("FAIL  %s\n", error.toRawUTF8()); return 1; }
+            }
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (1500);
+            juce::MemoryBlock mb; w.getStateInformation (mb);
+            session.replaceWithData (mb.getData(), mb.getSize());
+            for (int slot = 0; slot < SpaceWheelProcessor::numSlots; ++slot) dir.getChildFile ("Room " + juce::String (slot + 1) + ".wav").deleteFile();
+        }
+        juce::MemoryBlock mb; session.loadFileAsData (mb);
+        WorkshopProcessor w;
+        w.setPlayConfigDetails (2, 2, kRate, block);
+        w.setStateInformation (mb.getData(), (int) mb.getSize());
+        w.prepareToPlay (kRate, block);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (3000);          // the IRs are worked out in the background
+        auto* wheel = wheelOf (w);
+        if (wheel == nullptr) { std::printf ("FAIL  no SpaceWheel in the session\n"); return 1; }
+        bool all = true;
+        for (int slot = 0; slot < SpaceWheelProcessor::numSlots; ++slot) { all = all && wheel->hasIr (slot); std::printf ("      slot %d: %s\n", slot + 1, wheel->getSlotName (slot).toRawUTF8()); }
+        std::printf ("%s  the session opens with its five IRs\n", all ? "ok  " : "FAIL");
+        const auto out = play (w);
+        const auto f = dir.getChildFile ("opened.f32"); f.deleteFile();
+        juce::FileOutputStream o (f);
+        for (int c = 0; c < 2; ++c) o.write (out.getReadPointer (c), sizeof (float) * (size_t) out.getNumSamples());
+        return all ? 0 : 1;
     }
 
     if (argc > 2 && juce::String (argv[1]) == "--rest")       // --rest DIR: each effect in a Workshop with a 100 s silence in the middle
