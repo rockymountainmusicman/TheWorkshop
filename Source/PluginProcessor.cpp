@@ -4,6 +4,17 @@
 #include "PluginEditor.h"
 #include "pack/PackFormat.h"
 
+namespace
+{
+// A switch that always reports fully on or fully off. JUCE's own hands back whatever the host set, such as 0.3, which plugin
+// checkers count as a fault: the value read back after a saved session is loaded is then not the one that was set.
+struct SwitchParam : juce::AudioParameterBool
+{
+    using juce::AudioParameterBool::AudioParameterBool;
+    float getValue() const override { return get() ? 1.0f : 0.0f; }
+};
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout WorkshopProcessor::createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout l;
@@ -12,15 +23,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout WorkshopProcessor::createLay
         juce::AudioParameterFloatAttributes()
             .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1); })
             .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })));
-    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "bypass", 1 }, "Bypass All", false));
-    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "buson", 1 }, "Stereo Bus On", true));
+    l.add (std::make_unique<SwitchParam> (juce::ParameterID { "bypass", 1 }, "Bypass All", false));
+    l.add (std::make_unique<SwitchParam> (juce::ParameterID { "buson", 1 }, "Stereo Bus On", true));
 
     // which of the two input channels feed the chain
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "inputsel", 1 }, "Input Select",
         juce::StringArray { "Input 1", "Input 2", "Inputs 1+2" }, 2));
 
     // input noise gate
-    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "gate", 1 }, "Gate On", false));
+    l.add (std::make_unique<SwitchParam> (juce::ParameterID { "gate", 1 }, "Gate On", false));
     auto gf = [] (const char* id, const char* name, juce::NormalisableRange<float> r, float def, const char* unit)
     {
         return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name, r, def,
@@ -42,7 +53,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WorkshopProcessor::createLay
             .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })
             .withLabel ("%")));
     // silences the output, whatever is loaded; the chain keeps running, so tuners and meters still work
-    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "mute", 1 }, "Mute", false));
+    l.add (std::make_unique<SwitchParam> (juce::ParameterID { "mute", 1 }, "Mute", false));
     return l;
 }
 
