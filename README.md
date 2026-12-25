@@ -225,7 +225,8 @@ files inside the `.wrig`, so a rig moved to another computer brings its IRs and 
 ## Using it
 * **+ Add effect** adds the effect to the end of the chain (up to 16 slots; you can use the same effect more than once).
 * Click a row to show that effect's own window. Each row has On/off, Up, Dn and X (remove).
-* **Master** sets the final level; the meters show the output peak. **Bypass all** skips the whole chain.
+* **Master** sets the final level; the meters show the output peak. **Mute**, beside it, silences the output with a short
+  fade while everything keeps running, so you can tune in silence. Sessions keep it; loading a rig leaves it as it is. **Bypass all** skips the whole chain.
 * **Save rig / Load rig** store the whole chain, with every effect's settings, as a `.wrig` file. A DAW project or the
   standalone app also remembers the chain.
 * Effects that sync to tempo (Trem~Gem) follow the host tempo when used as a plugin.

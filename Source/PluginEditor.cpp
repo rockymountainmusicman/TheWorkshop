@@ -273,6 +273,13 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     masterLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
     content.addAndMakeVisible (masterLabel);
 
+    muteBtn.setClickingTogglesState (true);
+    muteBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd0342c));
+    muteBtn.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    muteBtn.setTooltip ("Silences The Workshop's output. Everything keeps running, so you can still tune, and see your input.");
+    content.addAndMakeVisible (muteBtn);
+    muteAtt = std::make_unique<BA> (processor.apvts, "mute", muteBtn);
+
     mix.setSliderStyle (juce::Slider::LinearHorizontal);
     mix.setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 20);
     mix.setTextValueSuffix (" %");
@@ -1007,7 +1014,9 @@ void WorkshopEditor::layout()
     auto bottom = area.removeFromBottom (44);
     area.removeFromBottom (8);
     masterLabel.setBounds (bottom.removeFromLeft (70));
-    master.setBounds (bottom.removeFromLeft (360));
+    muteBtn.setBounds (bottom.removeFromLeft (76).withSizeKeepingCentre (76, 30));
+    bottom.removeFromLeft (10);
+    master.setBounds (bottom.removeFromLeft (290));
     bottom.removeFromLeft (20);
     mixLabel.setBounds (bottom.removeFromLeft (44));
     mix.setBounds (bottom.removeFromLeft (300));

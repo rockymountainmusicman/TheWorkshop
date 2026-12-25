@@ -240,6 +240,7 @@ private:
     void runChain (int chain, juce::AudioBuffer<float>&, juce::AudioPlayHead*);
     int chainLatency (int chain, bool activeOnly) const;   // call with either lock held
     juce::SmoothedValue<float> masterSm;
+    juce::SmoothedValue<float> muteSm;            // 1 = sounding, 0 = the output is muted; a short fade, so it never clicks
 
     // output Mix: the dry signal (after input select and the gate), delayed by the plugin's reported latency so it lines up
     // with the effected signal, then blended with it before the master level

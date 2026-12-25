@@ -239,6 +239,7 @@ private:
     GateLed gateLed;
     bool maximiseReady = false;
     juce::ToggleButton bypassAll { "Bypass all" };
+    juce::TextButton muteBtn { "Mute" };
     juce::Slider master, mix;
     juce::Label masterLabel, mixLabel;
     PeakMeter meterL, meterR, inMeter1, inMeter2;
@@ -250,7 +251,7 @@ private:
     int embeddedBaseW = 0, embeddedBaseH = 0;
 
     std::unique_ptr<SA> masterAtt, mixAtt;
-    std::unique_ptr<BA> bypassAtt, gateAtt;
+    std::unique_ptr<BA> bypassAtt, gateAtt, muteAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> inputAtt;
     std::unique_ptr<SA> thrAtt, holdAtt, relAtt;
     juce::Rectangle<int> stripArea;

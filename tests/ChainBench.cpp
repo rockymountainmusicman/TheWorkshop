@@ -9,6 +9,7 @@
 //                                      came out without its effects
 //   WorkshopChainBench --patchbay DIR  checks the routing the patchbay makes, and draws it into DIR (needs a screen)
 //   WorkshopChainBench --renamed VST3  a session that knows this VST3 by an old name still loads it (not The Workshop itself)
+//   WorkshopChainBench --mute [DIR]    checks the Mute button: silent, no click, and back bit for bit; a picture into DIR (needs a screen)
 //   WorkshopChainBench --render DIR    writes the output of a set of rigs as raw floats; compare two builds with cmp
 #include "PluginProcessor.h"
 #include "PatchbayView.h"
@@ -161,6 +162,96 @@ int main (int argc, char** argv)
             for (int c = 0; c < 2; ++c) o.write (out.getReadPointer (c), sizeof (float) * (size_t) out.getNumSamples());
         }
         return 0;
+    }
+
+    if (argc > 1 && juce::String (argv[1]) == "--mute")
+    {
+        int bad = 0;
+        auto check = [&] (bool ok, const juce::String& what) { std::printf ("%s  %s\n", ok ? "ok  " : "FAIL", what.toRawUTF8()); bad += ok ? 0 : 1; };
+        auto settle = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (300); };
+        for (const char* setup : { "empty", "king", "bypass all" })
+        {
+            // a and b play the same; only b is muted, in the middle
+            WorkshopProcessor a, b;
+            for (auto* w : { &a, &b })
+            {
+                w->setPlayConfigDetails (2, 2, kRate, block);
+                if (juce::String (setup) != "empty") add (*w, 0, "king");
+                if (juce::String (setup) == "bypass all") param (*w, "bypass", 1.0f);
+                w->prepareToPlay (kRate, block);
+            }
+            juce::MidiBuffer midi;
+            bool silent = true, same = true, inputSeen = false; float jump = 0.0f, jumpRef = 0.0f, lastA = 0.0f, lastB = 0.0f;
+            const int blocks = 120, on = 40, off = 80;
+            for (int k = 0; k < blocks; ++k)
+            {
+                if (k == on) param (b, "mute", 1.0f);
+                if (k == off) param (b, "mute", 0.0f);
+                juce::AudioBuffer<float> x (2, block);
+                for (int c = 0; c < 2; ++c)       // a steady 110 Hz, so a step in the output is a click
+                    for (int i = 0; i < block; ++i)
+                        x.setSample (c, i, 0.3f * (float) std::sin (juce::MathConstants<double>::twoPi * 110.0 * (k * block + i) / kRate));
+                juce::AudioBuffer<float> y (x);
+                a.processBlock (x, midi);
+                b.inPeak1 = 0.0f; b.processBlock (y, midi);
+                if (k > on && k < off) { silent = silent && y.getMagnitude (0, block) == 0.0f; inputSeen = b.inPeak1.load() > 0.1f; }
+                if (k < on || k > off + 1)
+                    for (int c = 0; c < 2; ++c)
+                        same = same && std::memcmp (x.getReadPointer (c), y.getReadPointer (c), sizeof (float) * (size_t) block) == 0;
+                for (int i = 0; i < block; ++i)
+                {
+                    jumpRef = juce::jmax (jumpRef, std::abs (x.getSample (0, i) - lastA)); lastA = x.getSample (0, i);
+                    jump    = juce::jmax (jump,    std::abs (y.getSample (0, i) - lastB)); lastB = y.getSample (0, i);
+                }
+            }
+            const juce::String n = juce::String (setup) + ": ";
+            check (silent, n + "silent while muted");
+            check (inputSeen, n + "the input meter still moves");
+            check (same, n + "the same samples before and after");
+            check (jump <= jumpRef * 1.05f, n + "no click (largest step " + juce::String (jump, 4) + ", unmuted " + juce::String (jumpRef, 4) + ")");
+        }
+        {
+            auto muted = [] (WorkshopProcessor& w) { return w.apvts.getRawParameterValue ("mute")->load() > 0.5f; };
+            WorkshopProcessor w; param (w, "mute", 1.0f); param (w, "master", -6.0f);
+            juce::MemoryBlock session; w.getStateInformation (session);
+            juce::TemporaryFile rig (".wrig"); w.saveRigFile (rig.getFile());
+            WorkshopProcessor s; s.setStateInformation (session.getData(), (int) session.getSize()); settle();
+            check (muted (s), "a session keeps Mute on");
+            WorkshopProcessor r; r.loadRigFile (rig.getFile()); settle();
+            check (! muted (r) && std::abs (r.apvts.getRawParameterValue ("master")->load() + 6.0f) < 0.06f, "a rig saved while muted loads sounding, with its other settings");
+            WorkshopProcessor plain; plain.saveRigFile (rig.getFile());
+            auto old = rig.getFile().loadFileAsString();               // a rig from before there was a Mute
+            const int at = old.indexOf ("<PARAM id=\"mute\"");
+            check (at >= 0, "the rig file holds the settings");
+            if (at >= 0) rig.getFile().replaceWithText (old.substring (0, at) + old.substring (at).fromFirstOccurrenceOf ("/>", false, false));
+            w.loadRigFile (rig.getFile()); settle();
+            check (muted (w), "an older rig loaded while muted stays muted");
+        }
+        if (argc > 2)
+        {
+            const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]); dir.createDirectory();
+            WorkshopProcessor w; w.setPlayConfigDetails (2, 2, kRate, block); w.prepareToPlay (kRate, block);
+            add (w, 0, "king");
+            std::unique_ptr<juce::AudioProcessorEditor> ed (w.createEditorIfNeeded());
+            ed->setSize (1400, 910); ed->addToDesktop (juce::ComponentPeer::windowHasTitleBar | juce::ComponentPeer::windowAppearsOnTaskbar); ed->setVisible (true); settle();
+            std::function<juce::TextButton* (juce::Component&)> find = [&] (juce::Component& c) -> juce::TextButton*
+            {
+                for (auto* k : c.getChildren())
+                {
+                    if (auto* t = dynamic_cast<juce::TextButton*> (k)) if (t->getButtonText() == "Mute" && t->isShowing()) return t;
+                    if (auto* t = find (*k)) return t;
+                }
+                return nullptr;
+            };
+            auto* button = find (*ed);
+            check (button != nullptr, "the window has a Mute button");
+            if (button != nullptr) { button->triggerClick(); settle(); }
+            check (w.apvts.getRawParameterValue ("mute")->load() > 0.5f, "clicking it mutes");
+            auto f = dir.getChildFile ("mute.png"); f.deleteFile();
+            juce::FileOutputStream o (f);
+            juce::PNGImageFormat().writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds()), o);
+        }
+        return bad == 0 ? 0 : 1;
     }
 
     if (argc > 2 && juce::String (argv[1]) == "--patchbay")   // --patchbay DIR: pictures of the patchbay and its mixer, and of a rig with a split

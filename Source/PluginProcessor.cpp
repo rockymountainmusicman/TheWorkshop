@@ -41,6 +41,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout WorkshopProcessor::createLay
             .withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)); })
             .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })
             .withLabel ("%")));
+    // silences the output, whatever is loaded; the chain keeps running, so tuners and meters still work
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "mute", 1 }, "Mute", false));
     return l;
 }
 
@@ -98,6 +100,8 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     gate.prepare (sampleRate);
     masterSm.reset (sampleRate, 0.05);
     masterSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("master")->load()));
+    muteSm.reset (sampleRate, 0.02);
+    muteSm.setCurrentAndTargetValue (apvts.getRawParameterValue ("mute")->load() > 0.5f ? 0.0f : 1.0f);
     mixSm.reset (sampleRate, 0.05);
     mixSm.setCurrentAndTargetValue (apvts.getRawParameterValue ("mix")->load() * 0.01f);
 
@@ -346,6 +350,7 @@ void WorkshopProcessor::delayDry (float* const* in, int n, int delaySamples)
 
 bool WorkshopProcessor::isWire()
 {
+    if (muteSm.isSmoothing() || muteSm.getTargetValue() != 1.0f) return false;
     if (masterSm.isSmoothing() || masterSm.getTargetValue() != 1.0f || mixSm.isSmoothing() || mixSm.getTargetValue() < 1.0f) return false;
     const juce::ScopedTryLock tl (lock);
     if (! tl.isLocked()) return false;
@@ -396,6 +401,7 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     const bool bypassAll = apvts.getRawParameterValue ("bypass")->load() > 0.5f;
     masterSm.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("master")->load()));
+    muteSm.setTargetValue (apvts.getRawParameterValue ("mute")->load() > 0.5f ? 0.0f : 1.0f);
     mixSm.setTargetValue (apvts.getRawParameterValue ("mix")->load() * 0.01f);
     const bool dryReady = dryRing.getNumSamples() > 0 && dryBlock.getNumSamples() >= juce::jmin (block, total);
     const int latency = getLatencySamples();
@@ -453,7 +459,7 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     float pl = 0.0f, pr = 0.0f;
     for (int i = 0; i < total; ++i)
     {
-        const float g = masterSm.getNextValue();
+        const float g = masterSm.getNextValue() * muteSm.getNextValue();
         ptr[0][i] *= g; ptr[1][i] *= g;
         pl = juce::jmax (pl, std::abs (ptr[0][i]));
         pr = juce::jmax (pr, std::abs (ptr[1][i]));
@@ -1164,6 +1170,14 @@ bool WorkshopProcessor::loadRigFile (const juce::File& f)
     if (auto xml = juce::XmlDocument::parse (f))
         if (xml->hasTagName ("WorkshopState"))
         {
+            // Mute belongs to the player, not to the rig: loading one neither silences The Workshop nor turns the sound
+            // back on. (Sessions do keep it.)
+            if (auto* params = xml->getChildByName (apvts.state.getType().toString()))
+            {
+                auto* e = params->getChildByAttribute ("id", "mute");
+                if (e == nullptr) { e = params->createNewChildElement ("PARAM"); e->setAttribute ("id", "mute"); }
+                e->setAttribute ("value", apvts.getRawParameterValue ("mute")->load() > 0.5f ? 1.0 : 0.0);
+            }
             scheduleState (std::move (xml));
             return true;
         }
