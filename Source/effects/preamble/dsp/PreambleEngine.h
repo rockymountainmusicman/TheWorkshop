@@ -1,7 +1,7 @@
 #pragma once
 
-// PreAmble by uFx Audio: eleven microphone preamps in one plugin. Every model is an original design in the spirit of a
-// kind of studio preamp; the names and panels are uFx Audio's own.
+// PreAmble by Umberfield Audio: eleven microphone preamps in one plugin. Every model is an original design in the spirit of a
+// kind of studio preamp; the names and panels are Umberfield Audio's own.
 //
 // Plain C++ with no framework. Message thread: set() (atomics) and prepare(). Audio thread: process().
 //

@@ -1,7 +1,7 @@
 #pragma once
 
-// RaQ by uFx Audio: a four-slot rack of outboard equalizers. Twelve units, each an original design in the spirit of a
-// kind of hardware EQ. The names are uFx Audio's own; no maker's name, logo or faceplate is used.
+// RaQ by Umberfield Audio: a four-slot rack of outboard equalizers. Twelve units, each an original design in the spirit of a
+// kind of hardware EQ. The names are Umberfield Audio's own; no maker's name, logo or faceplate is used.
 //
 // Plain C++ with no framework, shared by the RaQ VST3, The Workshop and the Modular DAW.
 // Message thread: set() values (atomics) and prepare(). Audio thread: process().

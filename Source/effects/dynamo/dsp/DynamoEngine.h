@@ -1,7 +1,7 @@
 #pragma once
 
-// TheDynamo by uFx Audio: one dynamics processor with 23 styles, each an original design in the spirit of a family of
-// classic studio compressors, limiters, gates and shapers. The names are uFx Audio's own and none of them copies a
+// TheDynamo by Umberfield Audio: one dynamics processor with 23 styles, each an original design in the spirit of a family of
+// classic studio compressors, limiters, gates and shapers. The names are Umberfield Audio's own and none of them copies a
 // real product's circuit, name or look.
 //
 // The engine is plain C++ with no framework, shared by the Modular DAW editions (an insert / rack unit) and the

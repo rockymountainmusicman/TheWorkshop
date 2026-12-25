@@ -32,13 +32,13 @@ def inline(t):
 class Doc(BaseDocTemplate):
     def __init__(self, fn, **kw):
         super().__init__(fn, pagesize=A4, leftMargin=20*mm, rightMargin=20*mm, topMargin=20*mm, bottomMargin=18*mm,
-                         title='The Workshop - User Manual', author='uFx', **kw)
+                         title='The Workshop - User Manual', author='Umberfield', **kw)
         f = Frame(self.leftMargin, self.bottomMargin, self.width, self.height, id='f')
         self.addPageTemplates([PageTemplate('p', [f], onPage=self.deco)])
     def deco(self, c, d):
         if d.page == 1: return
         c.saveState(); c.setFont('Helvetica', 8); c.setFillColor(colors.grey)
-        c.drawString(20*mm, 10*mm, 'The Workshop  |  uFx  |  User Manual'); c.drawRightString(A4[0]-20*mm, 10*mm, str(d.page))
+        c.drawString(20*mm, 10*mm, 'The Workshop  |  Umberfield  |  User Manual'); c.drawRightString(A4[0]-20*mm, 10*mm, str(d.page))
         c.setStrokeColor(ACC); c.line(20*mm, A4[1]-14*mm, A4[0]-20*mm, A4[1]-14*mm); c.restoreState()
     def afterFlowable(self, fl):
         if isinstance(fl, Paragraph) and fl.style.name in ('h1', 'h2'):
@@ -52,10 +52,10 @@ except Exception: pass
 story.append(Spacer(1, 12*mm))
 story.append(Paragraph('<font size=30 color="#c8781e"><b>The Workshop</b></font>', ParagraphStyle('t', alignment=1, leading=36)))
 story.append(Spacer(1, 6*mm))
-story.append(Paragraph('User manual for The Workshop and the uFx plugins:<br/>uFx Tuner, TheCommander, Oxyde, uFEQ and SpaceWheel',
+story.append(Paragraph('User manual for The Workshop and the Umberfield plugins:<br/>uFx Tuner, TheCommander, Oxyde, uFEQ and SpaceWheel',
                        ParagraphStyle('s', parent=body, alignment=1, fontSize=12, leading=16)))
 story.append(Spacer(1, 8*mm))
-story.append(Paragraph('uFx Audio  ·  VST3 and standalone  ·  Windows, macOS, Linux', ParagraphStyle('s2', parent=body, alignment=1, textColor=colors.grey)))
+story.append(Paragraph('Umberfield Audio  ·  VST3 and standalone  ·  Windows, macOS, Linux', ParagraphStyle('s2', parent=body, alignment=1, textColor=colors.grey)))
 story.append(PageBreak())
 toc = TableOfContents()
 toc.levelStyles = [ParagraphStyle('t0', fontName='Helvetica-Bold', fontSize=10.5, leading=15, leftIndent=0),
@@ -111,7 +111,7 @@ Run **TheWorkshop-Setup.exe** (from the GitHub Actions *TheWorkshop-installer* a
 * **Desktop shortcuts** (a tick box on the *Additional tasks* page) for every standalone app you install, and this manual in the Start menu.
 ### First run
 * Open **The Workshop** from the desktop or the Start menu. In the standalone app, open *Options / Audio settings* and pick your audio interface, its sample rate (48 kHz for NAM captures) and which channels are inputs 1 and 2. ASIO and WASAPI exclusive mode are supported where available.
-* In a DAW, rescan plugins and insert **The Workshop** (manufacturer *uFx*) on a mono or stereo track.
+* In a DAW, rescan plugins and insert **The Workshop** (manufacturer *Umberfield Audio*) on a mono or stereo track.
 * Click **+ Add effect** to build a chain, or open **TheVirtualPatchbay** to lay out lanes. Save the result with **Save rig**.
 """
 
@@ -147,7 +147,7 @@ TROUBLE = """## Troubleshooting
 * **A lane is silent**: open its **In** menu in TheVirtualPatchbay; a lane with no cable in is disconnected. Check M (mute) and S (solo) on the other lanes.
 * **Panning lost when B and C go into D**: switch **POST** on for B and C so their pan travels with the send.
 * **A VST3 plugin is missing**: run *Scan for VST3 plugins*. A plugin that crashed or did not answer within 60 seconds is listed in *AppData / Roaming / The Workshop / VST3 Scan / scan-blacklist.txt*; remove its line to try again.
-* **Pro Tools or another host shows a new plugin**: the plugin is registered under the manufacturer **uFx**; re-insert it in older sessions.
+* **Your DAW lists the plugin under a new maker**: it is now registered under **Umberfield Audio**; existing sessions find it as before.
 * **SmartScreen warning**: the installer and pack installers are unsigned; choose *More info / Run anyway*.
 """
 

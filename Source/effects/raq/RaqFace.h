@@ -997,7 +997,7 @@ public:
         g.setFont (big); g.setColour (juce::Colour (0xfff3f4f6)); g.drawText ("Ra", 18, 4, 80, 50, juce::Justification::centredLeft);
         g.setColour (juce::Colour (0xffff7a2f)); g.drawText ("Q", 18 + (int) juce::GlyphArrangement::getStringWidth (big, "Ra"), 4, 60, 50, juce::Justification::centredLeft);
         g.setFont (faces.font (Type::barlow, 14)); g.setColour (juce::Colour (0xffaeb4bd));
-        g.drawText ("uFx Audio", 126, 15, 190, 15, juce::Justification::centredLeft); g.drawText ("the outboard EQ strip", 126, 30, 190, 15, juce::Justification::centredLeft);
+        g.drawText ("Umberfield Audio", 126, 15, 190, 15, juce::Justification::centredLeft); g.drawText ("the outboard EQ strip", 126, 30, 190, 15, juce::Justification::centredLeft);
         g.setFont (faces.font (Type::barlow, 12));
         for (int i = 0; i < 2; ++i)
         {

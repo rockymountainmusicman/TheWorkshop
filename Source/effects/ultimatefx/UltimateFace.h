@@ -135,7 +135,7 @@ public:
         g.drawText ("UltimateFX", 28, 10, 220, 30, juce::Justification::centredLeft);
         g.setFont (juce::FontOptions (11.0f));
         g.setColour (juce::Colour (0xff6ea4ea));
-        g.drawText ("uFx Audio  |  13 classic effects in one", 30, 38, 280, 14, juce::Justification::centredLeft);
+        g.drawText ("Umberfield Audio  |  13 classic effects in one", 30, 38, 280, 14, juce::Justification::centredLeft);
 
         const auto& v = engine.voice();
         g.setColour (juce::Colour (0xffaab0b8));

@@ -184,7 +184,7 @@ public:
         g.drawText ("TheDynamo", 24, 10, 220, 30, juce::Justification::centredLeft);
         g.setFont (juce::FontOptions (11.0f));
         g.setColour (juce::Colour (0xffb8743a));
-        g.drawText ("uFx Audio  |  23 dynamics in one", 26, 38, 260, 14, juce::Justification::centredLeft);
+        g.drawText ("Umberfield Audio  |  23 dynamics in one", 26, 38, 260, 14, juce::Justification::centredLeft);
 
         const auto& v = engine.voice();
         g.setColour (juce::Colour (0xffaab0b8));

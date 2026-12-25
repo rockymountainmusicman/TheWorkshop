@@ -67,7 +67,7 @@ Workshop the TRIGGER key plays the freeze and fires the gates; MIDI notes work i
 ## User presets (every effect)
 Each effect's window has a preset bar: the list (the effect's factory presets, if it has any, then **Your presets**), **<** and **>**
 to step through them, **Save** and **Delete**. Save asks for a name and stores the effect's complete settings in
-`Documents / uFx Presets / <effect name>` as a small `.ufxpreset` file (plain XML, safe to copy to another computer). The separate
+`Documents / Umberfield Presets / <effect name>` as a small `.ufxpreset` file (plain XML, safe to copy to another computer). The separate
 plugins use the same folders, so a preset saved in TheBulbs inside The Workshop shows up in the TheBulbs plugin and the other way
 round. **Open the presets folder** at the bottom of the list shows them in Explorer / Finder. For The Sculptor and SpaceWheel a
 preset includes the impulse responses themselves (when *Store IR in session* is on).
@@ -204,8 +204,8 @@ layout scales to fit any window shape and is centred.
   *GateKeeper* and *QuietOnTheSet*).
 
 ## Manufacturer ID
-The plugin is registered under the manufacturer name **uFx** (four-character plugin manufacturer code `uFx1`, plugin code
-`Wksp`). Hosts such as Pro Tools see the changed ID as a new plugin, so re-insert it in existing sessions.
+The plugin is registered under the manufacturer name **Umberfield Audio** (four-character plugin manufacturer code `uFx1`, plugin code
+`Wksp`). The codes stay the same from version to version, so existing sessions find it again.
 
 ## VST3 plugins and the stereo bus
 * **Lanes and bus**: four lanes and a **Stereo bus** (tabs at the top of the chain list; see *Lanes and TheVirtualPatchbay*). The bus
@@ -259,12 +259,12 @@ To add another effect, or update one from its own repository, run `tools/bundle-
 
 Every push builds all three on GitHub. Open the run under **Actions** and download from its artifacts:
 
-- **TheWorkshop-Windows** (from *Build*): run `TheWorkshop-Setup.exe`. The VST3 goes to `C:\Program Files\Common Files\VST3\uFx Audio`, the app to
-  `C:\Program Files\uFx Audio`, with a Desktop shortcut if you want one.
-  A copy from before the uFx Audio folder is removed. The bare VST3 is in the download too.
+- **TheWorkshop-Windows** (from *Build*): run `TheWorkshop-Setup.exe`. The VST3 goes to `C:\Program Files\Common Files\VST3\Umberfield Audio`, the app to
+  `C:\Program Files\Umberfield Audio`, with a Desktop shortcut if you want one.
+  A copy from before the Umberfield Audio folder is removed. The bare VST3 is in the download too.
 - **TheWorkshop-Mac** (from *Build Mac*): open `TheWorkshop-Mac.pkg`, for Intel and Apple Silicon, macOS 11 or later. It installs the VST3, the Audio
-  Unit (Logic, GarageBand), and the app in *Applications / uFx Audio* with a Desktop shortcut if you want one. It is not signed with an Apple developer account, so the first time macOS
+  Unit (Logic, GarageBand), and the app in *Applications / Umberfield Audio* with a Desktop shortcut if you want one. It is not signed with an Apple developer account, so the first time macOS
   blocks it: open *System Settings > Privacy & Security* and click *Open Anyway*.
-- **TheWorkshop-Linux** (from *Build*): unpack `TheWorkshop-Linux.tar.gz` and run `./install.sh`. The VST3 goes to `~/.vst3/uFx Audio`, the app to
+- **TheWorkshop-Linux** (from *Build*): unpack `TheWorkshop-Linux.tar.gz` and run `./install.sh`. The VST3 goes to `~/.vst3/Umberfield Audio`, the app to
   the applications menu, with a Desktop shortcut if you want one.
   `./install.sh --uninstall` removes it. Built on Ubuntu 24.04 (needs glibc 2.39 or later).

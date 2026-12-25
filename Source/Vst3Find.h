@@ -1,5 +1,5 @@
 #pragma once
-// Finds a VST3 that a session or rig names by a file that is not there: it was moved (for example into the uFx Audio folder),
+// Finds a VST3 that a session or rig names by a file that is not there: it was moved (for example into the Umberfield Audio folder),
 // or the session was saved on another computer or another system (a Windows path means nothing on a Mac).
 // A plugin's unique id is the same on Windows, macOS and Linux, so the right one is recognised wherever it is installed.
 #include <juce_audio_processors/juce_audio_processors.h>

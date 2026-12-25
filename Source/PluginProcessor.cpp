@@ -844,11 +844,14 @@ namespace
         // where the installers put it, for the plugin running inside a DAW
        #if JUCE_WINDOWS
         const auto programs = juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory);
+        candidates.add (programs.getChildFile ("Umberfield Audio").getChildFile ("The Workshop").getChildFile (exeName));
         candidates.add (programs.getChildFile ("uFx Audio").getChildFile ("The Workshop").getChildFile (exeName));
         candidates.add (programs.getChildFile ("The Workshop").getChildFile (exeName));
        #elif JUCE_MAC
+        candidates.add (juce::File ("/Applications/Umberfield Audio/The Workshop.app/Contents/MacOS").getChildFile (exeName));
         candidates.add (juce::File ("/Applications/uFx Audio/The Workshop.app/Contents/MacOS").getChildFile (exeName));
        #else
+        candidates.add (juce::File ("~/.local/share/Umberfield Audio/The Workshop").getChildFile (exeName));
         candidates.add (juce::File ("~/.local/share/uFx Audio/The Workshop").getChildFile (exeName));
        #endif
         candidates.add (juce::File::getSpecialLocation (juce::File::currentApplicationFile).getSiblingFile (exeName));
@@ -865,6 +868,7 @@ juce::File WorkshopProcessor::findPackInstallerExe()
     juce::Array<juce::File> candidates;
     candidates.add (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (exeName));
     const auto programs = juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory);
+    candidates.add (programs.getChildFile ("Umberfield Audio").getChildFile ("The Workshop").getChildFile (exeName));
     candidates.add (programs.getChildFile ("uFx Audio").getChildFile ("The Workshop").getChildFile (exeName));
     candidates.add (programs.getChildFile ("The Workshop").getChildFile (exeName));
     candidates.add (juce::File::getSpecialLocation (juce::File::currentApplicationFile).getSiblingFile (exeName));

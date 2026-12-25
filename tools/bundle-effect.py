@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Puts a uFx plugin into The Workshop (and so into Modular DAW), or updates one that is already there.
+"""Puts an Umberfield plugin into The Workshop (and so into Modular DAW), or updates one that is already there.
 
     python tools/bundle-effect.py ../PreAmble --blurb "Eleven preamps in one"
     python tools/bundle-effect.py ../PreAmble                 (later, to take over its changes)

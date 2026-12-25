@@ -23,7 +23,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
 endif()
 
 juce_add_plugin(TheWorkshop
-    COMPANY_NAME "uFx"
+    COMPANY_NAME "Umberfield Audio"
     PLUGIN_MANUFACTURER_CODE uFx1
     PLUGIN_CODE Wksp
     FORMATS VST3 Standalone AU
@@ -63,7 +63,7 @@ target_link_libraries(TheWorkshop
 
 # Helper program that scans ONE VST3 file at a time, so a plugin that crashes or hangs while being scanned cannot take
 # The Workshop down with it (the helper is killed after 60 seconds and the plugin is dropped from the list).
-juce_add_gui_app(TheWorkshopScanner PRODUCT_NAME "TheWorkshopScanner" COMPANY_NAME "uFx")
+juce_add_gui_app(TheWorkshopScanner PRODUCT_NAME "TheWorkshopScanner" COMPANY_NAME "Umberfield Audio")
 target_sources(TheWorkshopScanner PRIVATE Scanner/Scanner.cpp)
 target_compile_definitions(TheWorkshopScanner PRIVATE
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_DISPLAY_SPLASH_SCREEN=0
@@ -74,7 +74,7 @@ target_link_libraries(TheWorkshopScanner PRIVATE
     PUBLIC juce::juce_recommended_config_flags)
 
 # Pack installer: Export pack makes "<pack> Setup.exe" by copying this program and adding the pack to its end.
-juce_add_gui_app(TheWorkshopPackInstaller PRODUCT_NAME "TheWorkshopPackInstaller" COMPANY_NAME "uFx" ${WS_ICON_ARGS})
+juce_add_gui_app(TheWorkshopPackInstaller PRODUCT_NAME "TheWorkshopPackInstaller" COMPANY_NAME "Umberfield Audio" ${WS_ICON_ARGS})
 get_target_property(APP_ICON_FILE TheWorkshopPackInstaller JUCE_ICON_FILE)
 if(APP_ICON_FILE)
     get_filename_component(APP_ICON_EXT "${APP_ICON_FILE}" EXT)

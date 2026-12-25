@@ -1,7 +1,7 @@
 #pragma once
 
-// UltimateFX by uFx Audio: one effects processor with 13 machines, each an original design in the spirit of a family
-// of classic studio reverbs, delays, pitch shifters, a chorus and an enhancer. The names are uFx Audio's own and none of
+// UltimateFX by Umberfield Audio: one effects processor with 13 machines, each an original design in the spirit of a family
+// of classic studio reverbs, delays, pitch shifters, a chorus and an enhancer. The names are Umberfield Audio's own and none of
 // them copies a real product's algorithm, name or look.
 //
 // The engine is plain C++ with no framework, shared by the Modular DAW editions (an insert / rack unit), The Workshop
