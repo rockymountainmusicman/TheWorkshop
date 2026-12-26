@@ -3,6 +3,7 @@ name: Build
 # Windows and Linux. The Mac has its own workflow (build-mac.yml), so a shortage of GitHub's Mac machines cannot hold this up.
 on:
   push:
+    branches-ignore: [nam-player]       # NAM Player has its own build, nam-player.yml
   pull_request:
   workflow_dispatch:
 

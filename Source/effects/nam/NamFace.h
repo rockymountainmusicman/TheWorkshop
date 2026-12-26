@@ -12,7 +12,7 @@ struct NamControls
 {
     enum Id { inGain, outGain, place, preBass, preMid, preTreble, postBass, postMid, postTreble, match, levelsFolded, eqFolded, version };
     enum EqPlace { eqOff, eqBefore, eqAfter, eqBoth };          // what "place" holds
-    enum Version { full, light, coded };                         // what "version" holds
+    enum Version { full, light, coded, small };                  // what "version" holds
     // How strong the guitar is where it enters the amp model. Captures are made with a test signal that peaks near full
     // scale, so above that the model is guessing, and far below it the amp hardly works.
     static constexpr float kQuietDb = -24.0f, kHotDb = -1.0f;
@@ -23,6 +23,7 @@ struct NamControls
     virtual void begin (int) {}                                  // a drag starts and ends (for a host's automation)
     virtual void end (int) {}
 
+    virtual juce::String title() const { return "NAM Input"; }
     virtual juce::String captureName() const = 0;                // empty: none loaded
     virtual juce::String problem() const { return {}; }          // shown instead of the name
     virtual juce::String hint() const = 0;
@@ -33,6 +34,8 @@ struct NamControls
     virtual bool hasMatch() const { return false; }              // Match Level is there
     virtual bool isMatching() const { return false; }            // and still listening
     virtual bool hasVersions() const { return false; }           // light copies of the capture (LightNam.h)
+    virtual bool offersSmall() const { return false; }           // a button for the small size inside an A2 file too
+    virtual bool hasSmall() const { return false; }              // and this file has one
     virtual juce::String versionNote() const { return {}; }      // which one plays, or how far the study is
     virtual float takeInPeak() = 0;                              // the loudest since the last call
     virtual float takeOutPeak() = 0;
@@ -88,7 +91,7 @@ private:
     juce::Label info, hint;
     Header levelsHeader { "Levels", look }, eqHeader { "Baxandall EQ", look };
     std::array<juce::TextButton, 4> placeBtns;
-    std::array<juce::TextButton, 3> versionBtns;
+    std::array<juce::TextButton, 4> versionBtns;                 // by NamControls::Version
     juce::Label versionNote;
     Knob inKnob, outKnob;
     std::array<Knob, 3> pre, post;
@@ -174,19 +177,20 @@ inline NamFace::NamFace (NamControls& c, float scale, std::function<void()> heig
         content.addAndMakeVisible (b);
     }
 
-    const char* versionNames[] = { "Full", "Light", "Coded" };
+    const char* versionNames[] = { "Full", "Light", "Coded", "Small" };
     const char* versionTips[] = { "The capture itself. The most work for the processor.",
                                   "A close copy in our own light code. The first time, the capture is studied for a few minutes while you play on.",
-                                  "A smaller copy in our own code, for the least processor. Best with clean amps, light crunch and pedals." };
-    for (int i = 0; i < 3; ++i)
+                                  "A smaller copy in our own code, for the least processor. Best with clean amps, light crunch and pedals.",
+                                  "The small size that came inside the capture file. It plays right away." };
+    for (int i = 0; i < 4; ++i)
     {
         auto& b = versionBtns[(size_t) i];
         b.setButtonText (versionNames[i]);
         b.setTooltip (versionTips[i]);
-        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+        b.setConnectedEdges ((i != NamControls::full ? juce::Button::ConnectedOnLeft : 0) | (i != NamControls::coded ? juce::Button::ConnectedOnRight : 0));
         b.onClick = [this, i] { setOnce (NamControls::version, (float) i); refresh(); };
         content.addChildComponent (b);
-        b.setVisible (controls.hasVersions());
+        b.setVisible (controls.hasVersions() && (i != NamControls::small || controls.offersSmall()));
     }
     versionNote.setColour (juce::Label::textColourId, namlook::cream);
     versionNote.setMinimumHorizontalScale (0.7f);
@@ -228,6 +232,7 @@ inline void NamFace::refresh()
     const auto text = wrong.isNotEmpty() ? wrong : name.isNotEmpty() ? name : juce::String ("No capture loaded");
     if (info.getText() != text) info.setText (text, juce::dontSendNotification);
     info.setColour (juce::Label::textColourId, wrong.isNotEmpty() ? juce::Colour (0xffa3231a) : namlook::ink);
+    if (const auto t = controls.hint(); hint.getText() != t) hint.setText (t, juce::dontSendNotification);
     clearBtn.setVisible (controls.canClear());
     clearBtn.setEnabled (name.isNotEmpty());
 
@@ -238,7 +243,12 @@ inline void NamFace::refresh()
     if (controls.hasVersions())
     {
         const int v = juce::roundToInt (controls.get (NamControls::version));
-        for (int i = 0; i < 3; ++i) versionBtns[(size_t) i].setToggleState (i == v, juce::dontSendNotification);
+        for (int i = 0; i < 4; ++i) versionBtns[(size_t) i].setToggleState (i == v, juce::dontSendNotification);
+        if (controls.offersSmall())
+        {
+            versionBtns[NamControls::small].setVisible (true);
+            versionBtns[NamControls::small].setEnabled (controls.hasSmall());
+        }
         if (const auto t = controls.versionNote(); versionNote.getText() != t) versionNote.setText (t, juce::dontSendNotification);
     }
 
@@ -312,7 +322,7 @@ inline void NamFace::paint (juce::Graphics& g)
     g.setFont (look.fonts.title (34.0f));
     g.setColour (cream);
     const juce::Rectangle<int> title (0, 8, baseW, 44);
-    g.drawText ("NAM Input", title, juce::Justification::centred);
+    g.drawText (controls.title(), title, juce::Justification::centred);
     for (int i = 0; i < 3; ++i)
     {
         g.setColour (brass.withAlpha (1.0f - 0.22f * (float) i));
@@ -430,8 +440,10 @@ inline void NamFace::layoutContent()
     {
         versionBar = area.removeFromTop (versionH).withTrimmedTop (gap);
         auto r = versionBar.reduced (6, 3);
-        auto sw = r.removeFromRight (222);
-        for (auto& b : versionBtns) b.setBounds (sw.removeFromLeft (74));
+        const bool four = controls.offersSmall();
+        auto sw = r.removeFromRight (four ? 296 : 222);
+        for (int i : { NamControls::full, NamControls::small, NamControls::light, NamControls::coded })
+            if (four || i != NamControls::small) versionBtns[(size_t) i].setBounds (sw.removeFromLeft (74));
         versionNote.setBounds (r.withTrimmedLeft (4));
     }
     area.removeFromTop (gap);

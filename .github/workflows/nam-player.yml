@@ -1,0 +1,50 @@
+name: NAM Player
+
+# The in-house NAM Player (Player/): Windows only, an installer to try and nothing released.
+on:
+  push:
+    branches: [nam-player]
+  workflow_dispatch:
+
+concurrency:
+  group: nam-player-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure
+        run: cmake -S Player -B build-player
+      - name: Build
+        run: cmake --build build-player --config Release --parallel 4
+      - name: Tests
+        run: ctest --test-dir build-player -C Release --output-on-failure
+      - name: Installer
+        shell: pwsh
+        run: |
+          $exe = "build-player/NAMPlayer_artefacts/Release/Standalone/NAM Player.exe"
+          $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
+          if (-not $text.Contains('software\asio'.ToCharArray() -join "`0")) { throw "no ASIO support in $exe" }
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" Player\installer\NAMPlayer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: NAMPlayer-Windows
+          path: Player/installer/Output/NAMPlayer-Setup.exe
+      # Installs it, then clicks and drags the installed program's window
+      - name: Window test
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          Start-Process Player\installer\Output\NAMPlayer-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          ./tests/window-test.ps1 "$env:ProgramFiles\Umberfield Audio\NAM Player\NAM Player.exe" window-pictures
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Window-pictures
+          path: window-pictures

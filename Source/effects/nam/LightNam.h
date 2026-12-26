@@ -11,6 +11,7 @@
 #include <juce_events/juce_events.h>
 #include <NAM/dsp.h>
 #include <NAM/get_dsp.h>
+#include <NAM/slimmable.h>
 #include <atomic>
 #include <filesystem>
 #include <functional>
@@ -19,7 +20,7 @@
 
 namespace lightnam
 {
-enum Version { full, light, coded };
+enum Version { full, light, coded, small };                  // small: the small size an A2 file brings with it (VersionedNam::giveSmall)
 
 struct Copy
 {
@@ -77,6 +78,16 @@ inline std::unique_ptr<nam::DSP> openCapture (const juce::File& f)      // throw
    #endif
 }
 
+// An A2 file holds the amp in more than one size. This is the smallest of them, or nothing if the file has only one.
+inline std::unique_ptr<nam::DSP> openSmall (const juce::File& f)
+{
+    auto m = openCapture (f);
+    auto* sizes = dynamic_cast<nam::SlimmableModel*> (m.get());
+    if (sizes == nullptr || sizes->GetSlimmableSizeBreakpoints().empty()) return {};
+    sizes->SetSlimmableSize (0.0);
+    return m;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 class VersionedNam final : public nam::DSP
 {
@@ -92,6 +103,10 @@ public:
     void want (int version) { wanted.store (version, std::memory_order_relaxed); }      // any thread
     bool hasCopies() const  { return ready.load (std::memory_order_acquire); }
 
+    // Before the capture starts to play: want (small) can then choose it.
+    void giveSmall (std::unique_ptr<nam::DSP> m) { little = std::move (m); }
+    bool hasSmall() const { return little != nullptr; }
+
     // Message thread, once: from here on want() can choose them.
     void give (const Copies& c)
     {
@@ -106,6 +121,7 @@ public:
     {
         nam::DSP::Reset (sampleRate, maxBlock);
         whole->Reset (sampleRate, maxBlock);
+        if (little != nullptr) little->Reset (sampleRate, maxBlock);
         if (hasCopies()) for (auto& c : copies) c->settle();
         other.assign ((size_t) juce::jmax (1, maxBlock), 0.0f);
         now = choice(); next = -1;
@@ -131,14 +147,20 @@ public:
 private:
     static constexpr int kListen = 9600, kFade = 960;
 
-    int choice() const { const int w = wanted.load (std::memory_order_relaxed); return (w == light || w == coded) && hasCopies() ? w : (int) full; }
+    int choice() const
+    {
+        const int w = wanted.load (std::memory_order_relaxed);
+        if (w == small && little != nullptr) return small;
+        return (w == light || w == coded) && hasCopies() ? w : (int) full;
+    }
     void run (int version, NAM_SAMPLE** in, NAM_SAMPLE** out, int n)
     {
         if (version == full) whole->process (in, out, n);
+        else if (version == small) little->process (in, out, n);
         else copies[version - 1]->process (in[0], out[0], n);
     }
 
-    std::unique_ptr<nam::DSP> whole;
+    std::unique_ptr<nam::DSP> whole, little;
     std::unique_ptr<lightamp::Player> copies[2];
     std::atomic<bool> ready { false };
     std::atomic<int> wanted { full };

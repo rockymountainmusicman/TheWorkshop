@@ -17,7 +17,7 @@ public:
     int panelWidth() const override  { return NamFace::baseW; }
     int panelHeight() const override { return face->height(); }
 
-private:
+protected:                                   // the standalone NAM Player changes a few of these
     float get (int id) const override;
     void set (int id, float) override;
     void begin (int id) override;
@@ -37,6 +37,8 @@ private:
     float takeOutPeak() override     { return processor.outPeak.exchange (0.0f); }
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override { failed = {}; face->refresh(); }
+
+private:
     juce::RangedAudioParameter* param (int id) const;
     void fit();
 

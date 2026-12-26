@@ -4,6 +4,7 @@ name: Build Mac
 # free this run waits or fails by itself. Use "Re-run jobs" later, or Actions > Build Mac > Run workflow to try another machine.
 on:
   push:
+    branches-ignore: [nam-player]       # NAM Player has its own build, nam-player.yml
   workflow_dispatch:
     inputs:
       machine:

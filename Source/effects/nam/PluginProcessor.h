@@ -60,6 +60,7 @@ public:
     std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
 
     enum EqPlace { eqOff, eqBefore, eqAfter, eqBoth };
+    bool hasSmall() { const auto m = getModel(); return m != nullptr && m->hasSmall(); }
     bool isMatching() const { return matching.load(); }        // Match Level is still listening
     void matchAgain() { rematch = true; }
     juce::String versionNote() const { return versions.note(); }
@@ -67,7 +68,13 @@ public:
     // which sections are folded away on the panel (message thread; saved with the sound)
     bool levelsFolded = false, eqFolded = false;
 
+protected:
+    // For the standalone NAM Player: also open the small size inside an A2 file, and play it in place of the full one.
+    bool opensSmall = false;
+    std::atomic<bool> playSmall { false };
+
 private:
+    int wantedVersion() const { return playSmall.load() ? (int) lightnam::small : (int) version->load(); }
     using Model = lightnam::VersionedNam;
     std::shared_ptr<Model> getModel();
     bool loadModel (const juce::File&, juce::String& error, const juce::String& savedCopies);

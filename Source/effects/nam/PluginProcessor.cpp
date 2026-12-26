@@ -107,7 +107,7 @@ void NamFxProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     std::shared_ptr<Model> m;
     { const juce::SpinLock::ScopedLockType sl (modelLock); m = model; }
-    if (m != nullptr) { m->want ((int) version->load()); m->Reset (sampleRate, maxBlock); }
+    if (m != nullptr) { m->want (wantedVersion()); m->Reset (sampleRate, maxBlock); }
 }
 
 // Starts listening when Match Level is switched on, and again when something changes how loud the amp is. A session that was
@@ -136,7 +136,7 @@ void NamFxProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     auto m = getModel();
     if (m == nullptr) return;                                  // no model loaded: the signal passes through unchanged
 
-    m->want ((int) version->load());
+    m->want (wantedVersion());
     inSm.setTargetValue (juce::Decibels::decibelsToGain (inGain->load()));
     outSm.setTargetValue (juce::Decibels::decibelsToGain (outGain->load()));
 
@@ -202,8 +202,9 @@ bool NamFxProcessor::loadModel (const juce::File& f, juce::String& error, const 
         auto dsp = lightnam::openCapture (f);
         if (dsp == nullptr) { error = "Could not read that file as a NAM model"; return false; }
         auto fresh = std::make_shared<Model> (std::move (dsp));
+        if (opensSmall) fresh->giveSmall (lightnam::openSmall (f));
         versions.loaded (fresh, f, savedCopies);                 // copies that are there already play from the start
-        fresh->want ((int) version->load());
+        fresh->want (wantedVersion());
         fresh->Reset (sr, maxBlock);
         std::shared_ptr<Model> old;
         {
