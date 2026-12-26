@@ -1,6 +1,6 @@
 id: ufeq
 class: UfeqProcessor
-name: LevelTheField
+name: The Scalpel
 category: EQ
 order: 220
 blurb: 32-band fine-tune parametric EQ, each band stereo / mid / side / left / right

@@ -31,7 +31,7 @@ This is an independent design. It is not affiliated with or endorsed by any hard
 | ThePacer | Seven panning machines after the history of moving sound: rotation table (beam, Doppler), space desk (gestures), quad joystick, pedal pan with phaser, opto, VCA LFO, triggered clamp pan; tempo sync, dance, retrigger |
 | TheCommander | FET compander: a fast FET-style compressor (attack 20 us to 0.8 ms, ratios 2:1 to 20:1 and ALL) and a downward expander, as Compress, Expand or Compand; colour, sidechain HPF, mix, stereo link |
 | Oxyde | Vintage tape machine: five machine styles (Swiss Studio, Swiss Compact, Japanese Deck, Japanese Hi-Fi, American Broadcast) at 3.75, 7.5, 15 or 30 ips; drive, bias, head bump, wow, flutter, hiss, auto gain, mix |
-| LevelTheField | 32-band fine-tune parametric EQ: Bell, Analog Bell, shelves, high / low pass (6 to 48 dB/oct), notch, band pass, tilt; each band Stereo, Mid, Side, Left or Right; drag the points on the curve |
+| The Scalpel | 32-band fine-tune parametric EQ: Bell, Analog Bell, shelves, high / low pass (6 to 48 dB/oct), notch, band pass, tilt; each band Stereo, Mid, Side, Left or Right; drag the points on the curve |
 | SpaceWheel | Five spaces on a wheel, each a real IR, a lighter version of it or a coded room: rotate, ping-pong, random, a 16-step sequence or a manual morph between the spaces, tempo synced or free, with Spread so each ear hears a different space |
 | GateKeeper | Gate, expander and ducker: Classic / Smooth / Expander / Ducker, hysteresis, hold, lookahead, sidechain HPF / LPF with listen, stereo link, mix and a live level display with a draggable threshold |
 | Quiet On The Set | Spectral noise suppression: learn a noise print or let it adapt; reduction, sensitivity, release, smoothing, low / high band, listen to noise, live spectrum |
@@ -222,7 +222,7 @@ again to go back. The layout scales to fit any window shape and is centred, and 
   the slider), A = 430 to 444 Hz. **OUTPUT: THRU / MUTE** chooses whether you keep hearing yourself (THRU, listen while tuning)
   or the output is silent while tuning (MUTE, the default). Use the slot's On button to switch the tuner off.
 * **The U-Tuner** also comes on its own as a VST3 and a standalone app, from its own repo (*uFxTuner*) and installer. So do
-  **TheCommander**, **Oxyde**, **LevelTheField**, **SpaceWheel**, **GateKeeper** and **Quiet On The Set** (repos *TheCommander*, *Oxyde*, *uFEQ*, *SpaceWheel*,
+  **TheCommander**, **Oxyde**, **The Scalpel**, **SpaceWheel**, **GateKeeper** and **Quiet On The Set** (repos *TheCommander*, *Oxyde*, *uFEQ*, *SpaceWheel*,
   *GateKeeper* and *QuietOnTheSet*).
 
 ## Manufacturer ID
