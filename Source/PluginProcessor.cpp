@@ -122,7 +122,7 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dryRing.setSize (2, juce::nextPowerOfTwo ((int) (sampleRate * 2.0) + block), false, true, false);
     dryRing.clear();
     dryBlock.setSize (2, block, false, true, false);
-    dryWrite = 0;
+    dryWrite = 0; dryLate = 0.0f;
 
     {
         const juce::ScopedLock el (editLock), sl (lock);
@@ -343,8 +343,10 @@ bool WorkshopProcessor::runChains (juce::AudioBuffer<float>& b)
     return true;
 }
 
-void WorkshopProcessor::delayDry (float* const* in, int n, int delaySamples)
+void WorkshopProcessor::delayDry (float* const* in, int n, int delaySamples, bool bookended)
 {
+    // Bookends holds the sound back by about one sample and doesn't report it. The dry waits for it too, or the blend would lose treble.
+    const float glide = (bookended ? 1.0f : -1.0f) / (float) (0.03 * sr);
     const int size = dryRing.getNumSamples();
     const int mask = size - 1;
     const int d = juce::jlimit (0, size - 1, delaySamples);
@@ -354,13 +356,17 @@ void WorkshopProcessor::delayDry (float* const* in, int n, int delaySamples)
         auto* out = dryBlock.getWritePointer (ch);
         const float* x = in[ch];
         int w = dryWrite;
+        float late = dryLate;
         for (int i = 0; i < n; ++i)
         {
             ring[w] = x[i];
-            out[i] = ring[(w - d) & mask];
+            const float now = ring[(w - d) & mask];
+            late = juce::jlimit (0.0f, 1.0f, late + glide);
+            out[i] = late <= 0.0f ? now : now + late * (ring[(w - d - 1) & mask] - now);
             w = (w + 1) & mask;
         }
     }
+    dryLate = juce::jlimit (0.0f, 1.0f, dryLate + glide * (float) n);
     dryWrite = (dryWrite + n) & mask;
 }
 
@@ -387,7 +393,7 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const int total = buffer.getNumSamples();
     if (total == 0 || buffer.getNumChannels() < 2) return;      // layouts are stereo out only; nothing sensible to do otherwise
 
-    { const auto bookended = bookends.around (buffer); runRack (buffer); }
+    runRack (buffer);
 
     // the output meters show what leaves, so they are read behind Bookends
     const auto l = buffer.findMinMax (0, 0, total), r = buffer.findMinMax (1, 0, total);
@@ -436,6 +442,10 @@ void WorkshopProcessor::runRack (juce::AudioBuffer<float>& buffer)
     if (! bypassAll && isWire())
     {
         wasWire = true;
+        {
+            const auto bookended = bookends.around (buffer);
+            if (getTotalNumInputChannels() == 1) buffer.copyFrom (1, 0, buffer, 0, 0, total);     // on a mono input the booster plays one side
+        }
         const auto l = buffer.findMinMax (0, 0, total), r = buffer.findMinMax (1, 0, total);
         const float pl = juce::jmax (-l.getStart(), l.getEnd()), pr = juce::jmax (-r.getStart(), r.getEnd());
         lanes[0].peak.store (juce::jmax (lanes[0].peak.load(), pl, pr));
@@ -445,6 +455,7 @@ void WorkshopProcessor::runRack (juce::AudioBuffer<float>& buffer)
     {
         wasWire = false;
         dryRing.clear();
+        dryLate = 0.0f;
         auto& m = laneMemory[0];
         m.alignL.reset(); m.alignR.reset();
         m.last = m.lastSend = m.lastMix = { 1.0f, 1.0f };     // so a level that moves now ramps from where it was
@@ -459,11 +470,25 @@ void WorkshopProcessor::runRack (juce::AudioBuffer<float>& buffer)
         const int n = juce::jmin (block, total - start);
         float* p[2] = { ptr[0] + start, ptr[1] + start };
         juce::AudioBuffer<float> sub (p, 2, n);
-        if (dryReady) delayDry (p, n, latency);   // always fed, so the dry is ready the moment Mix comes down
-        const bool ran = ! bypassAll && runChains (sub);
+        // the dry is taken here, ahead of the Bookends, and always fed, so it is ready the moment the blend comes down
+        const bool bookendsOn = ! bypassAll && apvts.getRawParameterValue (umberfield::Bookends::switchId)->load() > 0.5f;
+        if (dryReady) delayDry (p, n, latency, bookendsOn);
 
-        // Output Mix. Skipped at 100 % (bit for bit as before), and when the chains did not run (bypass all, or a
-        // chain being edited), since the input is passing straight through and has nothing to blend with.
+        bool ran = false;
+        auto level = masterSm; auto muted = muteSm;    // Master and Mute over this stretch, once more for the dry
+        {
+            const auto bookended = bookends.around (sub);
+            if (getTotalNumInputChannels() == 1) sub.copyFrom (1, 0, sub, 0, 0, n);
+            ran = ! bypassAll && runChains (sub);
+            for (int i = 0; i < n; ++i)
+            {
+                const float g = masterSm.getNextValue() * muteSm.getNextValue();
+                p[0][i] *= g; p[1][i] *= g;
+            }
+        }
+
+        // Dry / wet, behind everything. Skipped at 100 % (bit for bit as before), and when the chains did not run (bypass all, or
+        // a chain being edited), since the input is passing straight through and has nothing to blend with.
         if (! ran || ! dryReady)
         {
             mixSm.skip (n);
@@ -474,16 +499,10 @@ void WorkshopProcessor::runRack (juce::AudioBuffer<float>& buffer)
         const float* dr = dryBlock.getReadPointer (1);
         for (int i = 0; i < n; ++i)
         {
-            const float m = mixSm.getNextValue();
-            p[0][i] = dl[i] + m * (p[0][i] - dl[i]);
-            p[1][i] = dr[i] + m * (p[1][i] - dr[i]);
+            const float m = mixSm.getNextValue(), g = level.getNextValue() * muted.getNextValue();      // the dry follows Master too
+            p[0][i] = dl[i] * g + m * (p[0][i] - dl[i] * g);
+            p[1][i] = dr[i] * g + m * (p[1][i] - dr[i] * g);
         }
-    }
-
-    for (int i = 0; i < total; ++i)
-    {
-        const float g = masterSm.getNextValue() * muteSm.getNextValue();
-        ptr[0][i] *= g; ptr[1][i] *= g;
     }
 }
 

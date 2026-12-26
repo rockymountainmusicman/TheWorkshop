@@ -204,7 +204,7 @@ private:
     bool runChains (juce::AudioBuffer<float>&);   // false when the chains were skipped this block (being edited, or not prepared)
     void processSlot (Slot&, juce::AudioBuffer<float>&);
     void processSlotRouting (Slot&, juce::AudioBuffer<float>&);
-    void runRack (juce::AudioBuffer<float>&);          // everything between the Bookends
+    void runRack (juce::AudioBuffer<float>&);          // input select, gate, Bookends around the chains, and the dry / wet blend
     void runEffect (Slot&, juce::AudioBuffer<float>&);
     bool isWire();                                // nothing loaded and every control at rest: the output is the input
     bool wasWire = false;                         // audio thread: the delay lines were not fed, so clear them before using them
@@ -250,8 +250,8 @@ private:
     juce::SmoothedValue<float> mixSm;
     juce::AudioBuffer<float> dryRing;             // two channels, a power of two long
     juce::AudioBuffer<float> dryBlock;            // the delayed dry signal for the current sub-block
-    int dryWrite = 0;
-    void delayDry (float* const* in, int n, int delaySamples);   // writes 'in' to the ring, the delayed dry into dryBlock
+    int dryWrite = 0; float dryLate = 0.0f;       // dryLate: 1 while Bookends plays, for its one sample of delay
+    void delayDry (float* const* in, int n, int delaySamples, bool bookended);   // writes 'in' to the ring, the delayed dry into dryBlock
     wsgate::InputGate gate;
     juce::MidiBuffer emptyMidi;
 

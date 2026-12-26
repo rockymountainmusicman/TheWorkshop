@@ -194,6 +194,65 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (argc > 1 && juce::String (argv[1]) == "--blend")      // --blend: the dry / wet blend, with and without Bookends
+    {
+        int bad = 0;
+        auto check = [&] (bool ok, const juce::String& what) { std::printf ("%s  %s\n", ok ? "ok  " : "FAIL", what.toRawUTF8()); bad += ok ? 0 : 1; };
+        auto run = [&] (const std::vector<const char*>& ids, float wet, bool bookends, float master, int& latency, int inputs = 2)
+        {
+            WorkshopProcessor w;
+            w.setPlayConfigDetails (inputs, 2, kRate, block);
+            for (auto* id : ids) add (w, 0, id);
+            param (w, "mix", wet); param (w, "master", master); param (w, umberfield::Bookends::switchId, bookends ? 1.0f : 0.0f);
+            w.prepareToPlay (kRate, block);
+            latency = w.getLatencySamples();
+            juce::MidiBuffer midi; juce::AudioBuffer<float> out (2, block * 200);
+            for (int c = 0; c < 2; ++c) out.copyFrom (c, 0, audio, inputs == 1 ? 0 : c, 0, out.getNumSamples());
+            for (int at = 0; at < out.getNumSamples(); at += block)
+            {
+                float* p[2] = { out.getWritePointer (0, at), out.getWritePointer (1, at) };
+                juce::AudioBuffer<float> b (p, 2, block); w.processBlock (b, midi);
+            }
+            return out;
+        };
+        const int from = block * 40, to = block * 200;
+        auto worst = [&] (auto&& a, auto&& b) { float d = 0; for (int c = 0; c < 2; ++c) for (int i = from; i < to; ++i) d = juce::jmax (d, std::abs (a (c, i) - b (c, i))); return d; };
+        for (int k = 0; k < kNumEffects; ++k)
+        {
+            const char* id = effectInfo ((EffectType) k).id;
+            const std::vector<const char*> rig { id };
+            int late = 0;
+            const auto wet = run (rig, 100, false, -3, late), dry = run (rig, 0, false, -3, late);
+            const float g = juce::Decibels::decibelsToGain (-3.0f);
+            const float off = worst ([&] (int c, int i) { return dry.getSample (c, i); }, [&] (int c, int i) { return g * audio.getSample (c, i - late); });
+            // how far the plugin's sound sits from where it says it is: the peak of the cross-correlation
+            double top = 0; int lag = 0;
+            for (int d = -64; d <= 64; ++d)
+            {
+                double s = 0; for (int i = from; i < to - 64; ++i) s += (double) wet.getSample (0, i + d) * dry.getSample (0, i);
+                if (std::abs (s) > top) { top = std::abs (s); lag = d; }
+            }
+            check (off < 1e-6f, juce::String (id) + ": 0 % is the dry input, " + juce::String (late) + " samples later like the plugin; the plugin's own sound is at " + juce::String (lag));
+        }
+        for (int inputs : { 2, 1 }) for (const bool empty : { true, false })
+        {
+            const std::vector<const char*> rig = empty ? std::vector<const char*> {} : std::vector<const char*> { "king", "wyde" };
+            const juce::String name = juce::String (empty ? "empty rack" : "two effects") + (inputs == 1 ? ", mono in" : "") + ", Bookends on: ";
+            int late = 0;
+            const auto wet = run (rig, 100, true, 0, late, inputs), dry = run (rig, 0, true, 0, late, inputs), half = run (rig, 50, true, 0, late, inputs);
+            const int src = inputs == 1 ? 0 : 1;
+            const float off = worst ([&] (int c, int i) { return dry.getSample (c, i); }, [&] (int c, int i) { return audio.getSample (c * src, i - late - 1); });
+            check (off < 1e-6f, name + "0 % is the untouched input");
+            check (worst ([&] (int c, int i) { return half.getSample (c, i); }, [&] (int c, int i) { return 0.5f * (wet.getSample (c, i) + dry.getSample (c, i)); }) < 1e-5f, name + "50 % is half of each");
+            if (! empty) continue;
+            check (worst ([&] (int c, int i) { return wet.getSample (c, i); }, [&] (int c, int i) { return dry.getSample (c, i); }) > 1e-4f, name + "100 % goes through Bookends");
+            // treble kept in the blend: the energy around a quarter of the sample rate (11 kHz) against the dry's
+            double a = 0, b = 0; for (int i = from; i < to; ++i) { a += std::pow (half.getSample (0, i) - half.getSample (0, i - 2), 2); b += std::pow (dry.getSample (0, i) - dry.getSample (0, i - 2), 2); }
+            check (std::abs (10 * std::log10 (a / b)) < 0.3, name + "the blend keeps its treble (" + juce::String (10 * std::log10 (a / b), 2) + " dB)");
+        }
+        return bad == 0 ? 0 : 1;
+    }
+
     if (argc > 1 && juce::String (argv[1]) == "--mute")
     {
         int bad = 0;

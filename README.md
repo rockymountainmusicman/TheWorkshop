@@ -272,12 +272,18 @@ next to the app for **Export pack**.
 
 NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build time like JUCE.
 
+## Dry / wet blend
+**DRY / WET**, beside Master at the bottom of the window, blends the whole rack with your dry signal: 0 % is only the dry signal, 100 %
+only the plugins, and 10 to 30 % adds a pinch of them. The dry signal is taken after the input choice and the gate, before Bookends and
+every plugin, and it waits as long as the plugins say they take, so the two line up in time. A plugin that shifts the phase itself, such as a cabinet
+or an amplifier, can still sound thinner halfway than at either end. In a host the control is called *Mix*.
+
 ## Bookends
-The strip along the bottom puts the two amplifiers of Umberto's hand-built pedal around the whole rack, with the gate, the mixer and
-Master between them: a MOSFET booster with a fixed 5k resistor in front, and a Fetzer Valve JFET stage behind, with a volume knob
+The strip along the bottom puts the two amplifiers of Umberto's hand-built pedal around the whole rack, behind the gate, with the
+mixer and Master between them: a MOSFET booster with a fixed 5k resistor in front, and a Fetzer Valve JFET stage behind, with a volume knob
 ahead of the JFET. It is off by default and then a plain wire, so rigs and songs saved before it sound the same. **Volume** at 0 dB is
 as loud as without Bookends; higher is louder and warmer. Switched on, it adds about one sample of delay, which is not reported to
-the host. *Bypass All* switches it off too. The effects in the rack don't have their own.
+the host. *Bypass All* switches it off too, and it is on the wet side of DRY / WET. The effects in the rack don't have their own.
 
 ## Layout
 `Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/dsp/LaneMix.h` is the lane engine (routing plan, delay

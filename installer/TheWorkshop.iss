@@ -3,7 +3,7 @@
 ;   app           C:\Program Files\Umberfield Audio\The Workshop, with a Desktop shortcut you can untick
 ; Versions from before the Umberfield Audio folder are removed first, so no plugin is there twice. Presets and settings are kept.
 #ifndef MyVersion
-  #define MyVersion "0.3.0"
+  #define MyVersion "0.3.2"
 #endif
 #define MyApp "The Workshop"
 #define MyVst3 "The Workshop.vst3"
@@ -21,7 +21,10 @@ DisableProgramGroupPage=yes
 SourceDir=..
 OutputDir=installer\Output
 OutputBaseFilename=TheWorkshop-Setup
-Compression=lzma2
+; the plugin and the program hold the same data: a window wide enough to see both halves of it stores it once
+Compression=lzma2/ultra64
+LZMAUseSeparateProcess=yes
+LZMADictionarySize=131072
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=installer\Umberfield.ico

@@ -285,11 +285,11 @@ WorkshopEditor::WorkshopEditor (WorkshopProcessor& p)
     mix.setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 20);
     mix.setTextValueSuffix (" %");
     mix.setDoubleClickReturnValue (true, 100.0);
-    mix.setTooltip ("Output dry/wet. 0 % is your dry input, 100 % is the full rig. The dry is delayed to match the rig's latency.");
+    mix.setTooltip ("Blends the plugins with your dry signal. 0 % is only the dry signal, 100 % is only the plugins, and 10 to 30 % adds a pinch of them. The two stay lined up in time.");
     content.addAndMakeVisible (mix);
     mixAtt = std::make_unique<SA> (processor.apvts, "mix", mix);
-    mixLabel.setText ("MIX", juce::dontSendNotification);
-    mixLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
+    mixLabel.setText ("DRY / WET", juce::dontSendNotification);
+    mixLabel.setColour (juce::Label::textColourId, juce::Colours::orange);
     content.addAndMakeVisible (mixLabel);
     content.addAndMakeVisible (meterL);
     content.addAndMakeVisible (meterR);
@@ -1025,8 +1025,8 @@ void WorkshopEditor::layout()
     bottom.removeFromLeft (10);
     master.setBounds (bottom.removeFromLeft (290));
     bottom.removeFromLeft (20);
-    mixLabel.setBounds (bottom.removeFromLeft (44));
-    mix.setBounds (bottom.removeFromLeft (300));
+    mixLabel.setBounds (bottom.removeFromLeft (90));
+    mix.setBounds (bottom.removeFromLeft (274));
     bottom.removeFromLeft (16);
     meterL.setBounds (bottom.removeFromTop (18).reduced (0, 2));
     meterR.setBounds (bottom.removeFromTop (18).reduced (0, 2));

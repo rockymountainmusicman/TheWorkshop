@@ -310,10 +310,12 @@ namespace ufx::adaa
     struct TanhResidual
     {
         double d = 1.0;
-        double f  (double v) const { return std::tanh (d * v) / d - v; }
-        double F1 (double v) const { return logCosh (d * v) / (d * d) - 0.5 * v * v; }
-        double F2 (double v) const { return logCoshIntegral (d * v) / (d * d * d) - v * v * v / 6.0; }
-        void both (double v, double& a1, double& a2) const { logCoshBoth (d * v, a1, a2); a1 = a1 / (d * d) - 0.5 * v * v; a2 = a2 / (d * d * d) - v * v * v / 6.0; }
+        // at a very small drive the closed forms subtract nearly equal numbers and what is left is noise: use the series there
+        static constexpr double kSeries = 0.03;
+        double f  (double v) const { const double e = d * d * v * v; return d < kSeries ? v * e * (-1.0 / 3.0 + e * 2.0 / 15.0) : std::tanh (d * v) / d - v; }
+        double F1 (double v) const { const double e = d * d * v * v; return d < kSeries ? v * v * e * (-1.0 / 12.0 + e / 45.0) : logCosh (d * v) / (d * d) - 0.5 * v * v; }
+        double F2 (double v) const { const double e = d * d * v * v; return d < kSeries ? v * v * v * e * (-1.0 / 60.0 + e / 315.0) : logCoshIntegral (d * v) / (d * d * d) - v * v * v / 6.0; }
+        void both (double v, double& a1, double& a2) const { if (d < kSeries) { a1 = F1 (v); a2 = F2 (v); return; } logCoshBoth (d * v, a1, a2); a1 = a1 / (d * d) - 0.5 * v * v; a2 = a2 / (d * d * d) - v * v * v / 6.0; }
     };
 
     // ------------------------------------------------------------------ any curve, by table
