@@ -32,7 +32,7 @@ TunerFxEditor::TunerFxEditor (TunerFxProcessor& p)
 
     {
         static constexpr float refs[] = { 440.0f, 442.0f, 444.0f, 432.0f, 430.0f };
-        presets = std::make_unique<ufx::PresetBar> (processor, "uFxTuner",
+        presets = std::make_unique<ufx::PresetBar> (processor, "The U-Tuner",
             juce::StringArray { "Concert A 440", "Orchestra A 442", "Bright A 444", "Low A 432", "Low A 430" },
             [this] (int i) { if (i >= 0 && i < 5) refSlider.setValue (refs[i], juce::sendNotificationSync); });
         content.addAndMakeVisible (*presets);

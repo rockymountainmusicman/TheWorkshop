@@ -98,7 +98,7 @@ TheKingEditor::TheKingEditor (TheKingProcessor& p)
     juce::StringArray factory;
     for (int i = 0; i < processor.getNumPresets(); ++i)
         factory.add (processor.getPresetName (i));
-    presets = std::make_unique<ufx::PresetBar> (processor, "The King", factory, [this] (int i) { processor.applyPreset (i); });
+    presets = std::make_unique<ufx::PresetBar> (processor, "The Unicycle", factory, [this] (int i) { processor.applyPreset (i); });
     content.addAndMakeVisible (*presets);
 
     setResizable (true, true);

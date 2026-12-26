@@ -95,7 +95,7 @@ TheDarkOneEditor::TheDarkOneEditor (TheDarkOneProcessor& p)
         for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
 
         // your own presets stay in the folder they were in before the new name
-        presets = std::make_unique<ufx::PresetBar> (processor, "TheDarkOne", factory, [this] (int i) { processor.applyPreset (i); });
+        presets = std::make_unique<ufx::PresetBar> (processor, "The Dual", factory, [this] (int i) { processor.applyPreset (i); });
 
         content.addAndMakeVisible (*presets);
 
