@@ -22,7 +22,7 @@ struct UserPresets
     // The name a plugin's presets were filed under before it was renamed, or an empty string.
     static juce::String earlierName (const juce::String& plugin)
     {
-        static const char* const renamed[][2] = { { "The Black and Blue", "uF76" }, { "The U-Tuner", "uFxTuner" },
+        static const char* const renamed[][2] = { { "LevelTheField", "uFEQ" }, { "The Black and Blue", "uF76" }, { "The U-Tuner", "uFxTuner" },
                                                   { "The Unicycle", "The King" }, { "The Dual", "TheDarkOne" } };
         for (auto& r : renamed)
             if (plugin == r[0]) return r[1];

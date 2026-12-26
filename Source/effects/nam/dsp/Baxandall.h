@@ -1,6 +1,6 @@
 #pragma once
 
-// A Baxandall style tone control: bass, middle and treble, one knob each (JUCE-free, and free of the rest of The Scalpel,
+// A Baxandall style tone control: bass, middle and treble, one knob each (JUCE-free, and free of the rest of LevelTheField,
 // so other plugins can use this one file).
 //
 // Bass is the transfer function of Peter Baxandall's feedback bass control: a pot between two equal resistors, with a

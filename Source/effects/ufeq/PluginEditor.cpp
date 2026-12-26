@@ -216,7 +216,7 @@ UfeqEditor::UfeqEditor (UfeqProcessor& p)
     {
         juce::StringArray factory;
         for (int i = 0; i < processor.getNumPresets(); ++i) factory.add (processor.getPresetName (i));
-        presets = std::make_unique<ufx::PresetBar> (processor, "uFEQ", factory, [this] (int i) { processor.applyPreset (i); });
+        presets = std::make_unique<ufx::PresetBar> (processor, "LevelTheField", factory, [this] (int i) { processor.applyPreset (i); });
         content.addAndMakeVisible (*presets);
     }
 
