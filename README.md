@@ -272,6 +272,13 @@ next to the app for **Export pack**.
 
 NAM Input uses Neural Amp Modeler Core (MIT licence), fetched by CMake at build time like JUCE.
 
+## Bookends
+The strip along the bottom puts the two amplifiers of Umberto's hand-built pedal around the whole rack, with the gate, the mixer and
+Master between them: a MOSFET booster with a fixed 5k resistor in front, and a Fetzer Valve JFET stage behind, with a volume knob
+ahead of the JFET. It is off by default and then a plain wire, so rigs and songs saved before it sound the same. **Volume** at 0 dB is
+as loud as without Bookends; higher is louder and warmer. Switched on, it adds about one sample of delay, which is not reported to
+the host. *Bypass All* switches it off too. The effects in the rack don't have their own.
+
 ## Layout
 `Source/PluginProcessor.*` and `PluginEditor.*` are the chain host. `Source/dsp/LaneMix.h` is the lane engine (routing plan, delay
 compensation, mixing; tested in `tests/LaneTest.cpp`), `Source/dsp/Patchbay.h` the ready-made routings, `Source/PatchbayView.*` the view. `Source/EffectFactory.*` makes the effects, which the build finds by their `effect.txt` (see `HOW-TO-ADD.md`).

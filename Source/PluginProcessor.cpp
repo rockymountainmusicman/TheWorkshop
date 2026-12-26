@@ -3,6 +3,7 @@
 #include "Vst3Find.h"
 #include "PluginEditor.h"
 #include "pack/PackFormat.h"
+#include "bookends/BookendsStrip.h"
 
 namespace
 {
@@ -61,7 +62,7 @@ WorkshopProcessor::WorkshopProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "STATE", createLayout())
+      apvts (*this, nullptr, "STATE", umberfield::Bookends::with (createLayout()))
 {
     for (int i = 0; i < wslane::kNumLanes; ++i) lanes[(size_t) i].setDefaults (i == 0);
     getRigFolder();                               // make sure Documents/The Workshop exists
@@ -108,6 +109,7 @@ void WorkshopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate;
     block = juce::jmax (64, samplesPerBlock);
+    bookends.prepare (sampleRate);
     gate.prepare (sampleRate);
     masterSm.reset (sampleRate, 0.05);
     masterSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("master")->load()));
@@ -382,11 +384,21 @@ bool WorkshopProcessor::isWire()
 
 void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
+    const int total = buffer.getNumSamples();
+    if (total == 0 || buffer.getNumChannels() < 2) return;      // layouts are stereo out only; nothing sensible to do otherwise
+
+    { const auto bookended = bookends.around (buffer); runRack (buffer); }
+
+    // the output meters show what leaves, so they are read behind Bookends
+    const auto l = buffer.findMinMax (0, 0, total), r = buffer.findMinMax (1, 0, total);
+    peakL.store (juce::jmax (-l.getStart(), l.getEnd(), peakL.load()));
+    peakR.store (juce::jmax (-r.getStart(), r.getEnd(), peakR.load()));
+}
+
+void WorkshopProcessor::runRack (juce::AudioBuffer<float>& buffer)
+{
     juce::ScopedNoDenormals noDenormals;
     const int total = buffer.getNumSamples();
-    if (total == 0 || buffer.getNumChannels() < 1) return;
-
-    if (buffer.getNumChannels() < 2) return;      // layouts are stereo out only; nothing sensible to do otherwise
     inPeak1.store (juce::jmax (inPeak1.load(), buffer.getMagnitude (0, 0, total)));
     inPeak2.store (getTotalNumInputChannels() == 1 ? 0.0f : juce::jmax (inPeak2.load(), buffer.getMagnitude (1, 0, total)));
     if (getTotalNumInputChannels() == 1)
@@ -426,8 +438,6 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         wasWire = true;
         const auto l = buffer.findMinMax (0, 0, total), r = buffer.findMinMax (1, 0, total);
         const float pl = juce::jmax (-l.getStart(), l.getEnd()), pr = juce::jmax (-r.getStart(), r.getEnd());
-        peakL.store (juce::jmax (pl, peakL.load()));
-        peakR.store (juce::jmax (pr, peakR.load()));
         lanes[0].peak.store (juce::jmax (lanes[0].peak.load(), pl, pr));
         return;
     }
@@ -470,16 +480,11 @@ void WorkshopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
-    float pl = 0.0f, pr = 0.0f;
     for (int i = 0; i < total; ++i)
     {
         const float g = masterSm.getNextValue() * muteSm.getNextValue();
         ptr[0][i] *= g; ptr[1][i] *= g;
-        pl = juce::jmax (pl, std::abs (ptr[0][i]));
-        pr = juce::jmax (pr, std::abs (ptr[1][i]));
     }
-    peakL.store (juce::jmax (pl, peakL.load()));
-    peakR.store (juce::jmax (pr, peakR.load()));
 }
 
 //==============================================================================
@@ -1147,7 +1152,10 @@ void WorkshopProcessor::handleAsyncUpdate()
     }
 
     if (auto* p = xml->getChildByName (apvts.state.getType().toString()))
+    {
+        bookends.off();                           // rigs from before Bookends open without it
         apvts.replaceState (juce::ValueTree::fromXml (*p));
+    }
     selectedChain = juce::jlimit (0, kNumChains - 1, xml->getIntAttribute ("selectedChain", 0));
     selectedSlot = juce::jlimit (-1, getNumSlots (selectedChain) - 1, xml->getIntAttribute ("selected", getNumSlots (selectedChain) > 0 ? 0 : -1));
     updateLatency();
@@ -1332,5 +1340,5 @@ juce::String WorkshopProcessor::chainSummary (int chain) const
     return names.joinIntoString (" > ");
 }
 
-juce::AudioProcessorEditor* WorkshopProcessor::createEditor() { return new WorkshopEditor (*this); }
+juce::AudioProcessorEditor* WorkshopProcessor::createEditor() { return umberfield::withBookends (new WorkshopEditor (*this), apvts); }
 

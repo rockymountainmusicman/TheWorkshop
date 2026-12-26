@@ -8,6 +8,7 @@
 #include "dsp/SlotSleep.h"
 #include "dsp/Patchbay.h"
 #include <array>
+#include "bookends/Bookends.h"
 
 // The Workshop: four parallel lanes (A to D), each its own isolated chain fed from the input, mixed together into a stereo bus
 // that runs after them (see dsp/LaneMix.h). Every chain holds built-in effects and/or hosted VST3 plugins, and every built-in
@@ -135,6 +136,7 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
+    umberfield::Bookends bookends { *this, apvts };   // the pedal's booster and Fetzer Valve, around the whole rack
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     // --- chain editing (message thread only) ---
@@ -202,6 +204,7 @@ private:
     bool runChains (juce::AudioBuffer<float>&);   // false when the chains were skipped this block (being edited, or not prepared)
     void processSlot (Slot&, juce::AudioBuffer<float>&);
     void processSlotRouting (Slot&, juce::AudioBuffer<float>&);
+    void runRack (juce::AudioBuffer<float>&);          // everything between the Bookends
     void runEffect (Slot&, juce::AudioBuffer<float>&);
     bool isWire();                                // nothing loaded and every control at rest: the output is the input
     bool wasWire = false;                         // audio thread: the delay lines were not fed, so clear them before using them
